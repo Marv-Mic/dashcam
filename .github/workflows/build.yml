@@ -20,16 +20,17 @@ jobs:
         if: env.HAS_KEY != 'true'
         run: echo "::notice::Add the KS_PASS secret to this repository to build the app."
       - uses: actions/checkout@v4
-        if: env.HAS_KEY == 'true'
       - uses: actions/setup-java@v4
-        if: env.HAS_KEY == 'true'
         with:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-        if: env.HAS_KEY == 'true'
         with:
           gradle-version: "8.7"
+      - name: Compile check (no signing secret yet)
+        if: env.HAS_KEY != 'true'
+        continue-on-error: true
+        run: gradle compileReleaseKotlin --no-daemon
       - name: Build APK
         if: env.HAS_KEY == 'true'
         env:
