@@ -69,6 +69,22 @@ class SettingsActivity : Activity() {
         val w = card()
         val ssid = p.getString("ssid", null)
         w.addView(Ui.text(c, if (ssid != null) "Remembered: $ssid" else "Not set up yet. The app looks for a Wi-Fi starting with VIOFO.", 14f, R.color.muted))
+        val pass = android.widget.EditText(c).apply {
+            setText(p.getString("pass", Cam.DEFAULT_PASS))
+            hint = "Wi-Fi password"
+            textSize = 15f
+            setTextColor(getColor(R.color.fg))
+            background = Ui.round(c, R.color.bg, 16)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun afterTextChanged(e: android.text.Editable?) { p.edit().putString("pass", e.toString()).apply() }
+                override fun beforeTextChanged(a: CharSequence?, b: Int, cc: Int, d: Int) {}
+                override fun onTextChanged(a: CharSequence?, b: Int, cc: Int, d: Int) {}
+            })
+        }
+        w.addView(Ui.text(c, "Password (12345678 unless you changed it on the camera)", 13f, R.color.muted).apply { setPadding(0, dp(12), 0, dp(6)) })
+        w.addView(pass)
         w.addView(Ui.button(c, "Forget and pick again") {
             Cam.forget(applicationContext); Ui.toast(c, "Forgotten. Open the app in the car to pick the camera again.")
         }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
