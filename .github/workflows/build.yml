@@ -3,7 +3,7 @@ name: Build dashcam app
 on:
   push:
     branches: [main]
-    paths-ignore: ["preview.html", "README.md"]
+    paths-ignore: ["preview.html"]
   workflow_dispatch:
 
 permissions:
