@@ -117,8 +117,6 @@ object Cam {
         host = h
         model = Regex("VIOFO_([A-Z0-9]+)", RegexOption.IGNORE_CASE).find(fw)?.groupValues?.get(1)?.uppercase()
             ?: fw.substringBefore("_V").ifEmpty { "Viofo" }
-        // Bind the whole app to the camera so the video player streams from it too.
-        c.getSystemService(ConnectivityManager::class.java).bindProcessToNetwork(n)
     }
 
     /** Ask the camera for its own Wi-Fi name so next time Android can join it without asking. */
@@ -132,6 +130,11 @@ object Cam {
             if (!pass.isNullOrBlank()) e.putString("pass", pass)
             e.apply()
         } catch (_: Exception) {}
+    }
+
+    /** The video player can't be told which network to use, so the app is tied to the camera only while it plays. */
+    fun bindForPlayback(c: Context, on: Boolean) {
+        c.getSystemService(ConnectivityManager::class.java).bindProcessToNetwork(if (on) network else null)
     }
 
     fun forget(c: Context) { prefs(c).edit().remove("ssid").apply(); release(c) }

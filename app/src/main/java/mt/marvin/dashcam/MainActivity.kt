@@ -40,6 +40,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
     private lateinit var dot: View
     private lateinit var statusText: TextView
     private lateinit var statusRight: TextView
+    private lateinit var tripLine: TextView
     private lateinit var chips: List<TextView>
     private lateinit var list: ListView
     private lateinit var empty: TextView
@@ -64,6 +65,12 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         }
         val title = Ui.row(c).apply { gravity = Gravity.CENTER_VERTICAL }
         title.addView(Ui.text(c, "Dashcam", 26f, bold = true), Ui.lp(0, WRAP_CONTENT, 1f))
+        title.addView(Ui.text(c, "Trips", 14f, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = Ui.round(c, R.color.card, 20)
+            setPadding(dp(16), 0, dp(16), 0)
+            setOnClickListener { startActivity(Intent(c, TripsActivity::class.java)) }
+        }, Ui.lp(WRAP_CONTENT, dp(40), end = dp(8)))
         title.addView(Ui.text(c, "⚙", 20f).apply {
             gravity = Gravity.CENTER
             background = Ui.round(c, R.color.card, 20)
@@ -84,6 +91,8 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         statusRight = Ui.text(c, "", 13f, R.color.muted)
         status.addView(statusRight)
         top.addView(status, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+        tripLine = Ui.text(c, "", 12f, R.color.muted).apply { setPadding(dp(4), dp(6), 0, 0); visibility = View.GONE }
+        top.addView(tripLine)
 
         val chipRow = Ui.row(c).apply { setPadding(0, dp(14), 0, dp(4)) }
         chips = Filter.values().map { f ->
@@ -143,6 +152,11 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
 
     override fun onResume() {
         super.onResume()
+        Trips.onChange = { runOnUiThread {
+            tripLine.text = Trips.progress
+            tripLine.visibility = if (Trips.progress.isEmpty()) View.GONE else View.VISIBLE
+        } }
+        Trips.onChange?.invoke()
         SaveService.listener = this
         SaveService.current?.let { onProgress(it) }
         Thumbs.paused = false
@@ -197,6 +211,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         runOnUiThread {
             if (clips == null) { setStatus(R.color.lock, "Couldn't read the clips. Tap to retry.", "Retry"); return@runOnUiThread }
             captures = Capture.group(clips)
+            Trips.sync(applicationContext, clips)
             if (filter == Filter.LOCKED && captures.none { it.locked }) filter = Filter.ALL
             statusRight.text = if (free != null) "${gb(free)} free" else ""
             render()
