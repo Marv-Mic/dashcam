@@ -1,0 +1,48 @@
+name: Build dashcam app
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["preview.html", "README.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      # Skips quietly (no failed-run emails) until the KS_PASS signing secret is added to this repo.
+      HAS_KEY: ${{ secrets.KS_PASS != '' }}
+    steps:
+      - name: Signing secret missing, skipping build
+        if: env.HAS_KEY != 'true'
+        run: echo "::notice::Add the KS_PASS secret to this repository to build the app."
+      - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
+      - uses: actions/setup-java@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          gradle-version: "8.7"
+      - name: Build APK
+        if: env.HAS_KEY == 'true'
+        env:
+          KS_PASS: ${{ secrets.KS_PASS }}
+        run: gradle assembleRelease --no-daemon --stacktrace
+      - name: Publish as the "dashcam-latest" release
+        if: env.HAS_KEY == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk dashcam.apk
+          echo "${{ github.run_number }}" > version.txt
+          gh release delete dashcam-latest -y --cleanup-tag || true
+          gh release create dashcam-latest dashcam.apk version.txt \
+            --title "Dashcam app (build ${{ github.run_number }})" \
+            --notes "Download dashcam.apk on your phone and open it to install or update."
