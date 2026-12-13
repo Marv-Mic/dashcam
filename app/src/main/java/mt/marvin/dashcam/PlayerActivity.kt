@@ -2,7 +2,9 @@ package mt.marvin.dashcam
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -27,6 +29,7 @@ class PlayerActivity : Activity() {
     private lateinit var lensChips: List<Pair<Char, TextView>>
     private lateinit var saveBtn: TextView
     private lateinit var msg: TextView
+    private lateinit var gpsLine: TextView
     private var lens = 'F'
 
     private fun dp(v: Number) = Ui.dp(this, v)
@@ -66,8 +69,13 @@ class PlayerActivity : Activity() {
         body.addView(Ui.text(c, listOf(kinds, "${cap.size shr 20} MB").filter { it.isNotEmpty() }.joinToString(" · "), 14f, R.color.muted)
             .apply { setPadding(dp(4), dp(4), 0, dp(8)) })
 
+        val pts = Trips.forClip(c, cap.front)
+        gpsLine = Ui.text(c, if (pts.isNotEmpty()) speedText(pts) else "", 14f).apply { setPadding(dp(4), 0, 0, dp(4)) }
+        body.addView(gpsLine)
+
         saveBtn = Ui.button(c, "", primary = true) { save() }
         body.addView(saveBtn, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        body.addView(Ui.button(c, "Show on map") { showMap() }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
         body.addView(Ui.button(c, "Delete from camera") { confirmDelete() }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
         msg = Ui.text(c, "Saved clips go to the Dashcam album in your gallery.", 13f, R.color.muted).apply { setPadding(dp(4), dp(14), 0, 0) }
         body.addView(msg)
@@ -79,6 +87,7 @@ class PlayerActivity : Activity() {
     override fun onStart() {
         super.onStart()
         Thumbs.paused = true // keep the camera free for the video
+        Cam.bindForPlayback(this, true)
         player = ExoPlayer.Builder(this).build().also {
             view.player = it
             it.addListener(object : Player.Listener {
@@ -95,6 +104,7 @@ class PlayerActivity : Activity() {
         super.onStop()
         player?.release()
         player = null
+        Cam.bindForPlayback(this, false)
         Thumbs.paused = false
     }
 
@@ -106,6 +116,31 @@ class PlayerActivity : Activity() {
         p.setMediaItem(MediaItem.fromUri(Cam.url(clip.path)))
         p.prepare()
         p.playWhenReady = true
+    }
+
+    private fun speedText(pts: List<Gps.Point>) =
+        "Speed ${pts.first().kmh.toInt()} km/h at the start · top ${pts.maxOf { it.kmh }.toInt()} km/h"
+
+    /** Opens Google Maps where the clip started. Reads the clip's GPS from the camera if it isn't logged yet. */
+    private fun showMap() {
+        val logged = Trips.forClip(this, cap.front)
+        if (logged.isNotEmpty()) { openMap(logged.first()); return }
+        if (!Cam.connected) { msg.text = "No location saved for this clip yet."; return }
+        player?.pause()
+        gpsLine.text = "Reading the location from the camera…"
+        thread {
+            val pts = Gps.read(cap.front.path, every = 10)
+            runOnUiThread {
+                if (pts.isNullOrEmpty()) gpsLine.text = "This clip has no GPS position."
+                else { gpsLine.text = speedText(pts); openMap(pts.first()) }
+            }
+        }
+    }
+
+    private fun openMap(p: Gps.Point) {
+        val label = Uri.encode("Clip " + cap.time.format(DateTimeFormatter.ofPattern("d MMM HH:mm")))
+        try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("geo:${p.lat},${p.lon}?q=${p.lat},${p.lon}($label)"))) }
+        catch (_: Exception) { msg.text = "No maps app found." }
     }
 
     private fun renderSave() {

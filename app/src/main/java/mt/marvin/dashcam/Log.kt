@@ -51,6 +51,16 @@ object Log {
                 } finally { Cam.lock.unlock() }
             }
         }
+        clips.firstOrNull { it.lens == 'F' }?.let { c ->
+            step("GPS in ${c.name}") {
+                val pts = Gps.read(c.path, every = 20)
+                when {
+                    pts == null -> "couldn't read"
+                    pts.isEmpty() -> "no positions (GPS off or no fix?)"
+                    else -> "${pts.size} positions, first ${"%.4f".format(pts[0].lat)},${"%.4f".format(pts[0].lon)} at ${pts[0].kmh.toInt()} km/h"
+                }
+            }
+        }
         step("Settings") {
             val s = Cam.status()
             val known = Settings.groups.flatMap { it.items }.map { it.cmd }.toSet()
