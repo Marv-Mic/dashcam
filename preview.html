@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashcam app preview</title>
+<style>
+  :root { --bg:#f8f9fb; --card:#e6e8ee; --fg:#191c20; --muted:#5d6068; --accent:#3d5f90; --on:#fff; --chip:#d5e3ff; --chipfg:#001b3c; --lock:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#191c20; --card:#2d3036; --fg:#e2e2e9; --muted:#c4c6d0; --accent:#a7c8ff; --on:#003060; --chip:#244776; --chipfg:#d5e3ff; --lock:#ffb4ab; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family: system-ui, sans-serif; background:#888; color:var(--fg); display:flex; flex-wrap:wrap; gap:28px; justify-content:center; padding:24px; }
+  .cap { width:100%; text-align:center; color:#fff; font-weight:600; margin:-8px 0 -16px; }
+  .phone { width:360px; height:760px; background:var(--bg); border-radius:36px; overflow:hidden; display:flex; flex-direction:column; box-shadow:0 10px 40px #0005; position:relative; }
+  .top { padding:20px 20px 0; }
+  h1 { margin:0; font-size:24px; font-weight:600; display:flex; justify-content:space-between; align-items:center; }
+  .gear { width:36px; height:36px; border-radius:18px; background:var(--card); display:grid; place-items:center; cursor:pointer; }
+  .status { margin-top:12px; display:flex; align-items:center; gap:10px; background:var(--card); border-radius:18px; padding:12px 14px; font-size:14px; }
+  .dot { width:10px; height:10px; border-radius:5px; background:#3ba55c; flex:none; }
+  .status .muted { margin-left:auto; }
+  .chips { display:flex; gap:8px; padding:14px 0 4px; }
+  .chips div { padding:9px 16px; font-size:14px; border-radius:18px; background:var(--card); cursor:pointer; }
+  .on { background:var(--chip)!important; color:var(--chipfg); }
+  .scroll { flex:1; overflow:auto; padding:8px 20px 20px; }
+  .day { font-size:13px; font-weight:600; color:var(--muted); padding:14px 4px 8px; }
+  .clip { background:var(--card); border-radius:22px; padding:10px; margin-bottom:10px; cursor:pointer; position:relative; }
+  .clip.sel { outline:3px solid var(--accent); }
+  .pair { display:flex; gap:6px; }
+  .pair div { flex:1; aspect-ratio:16/9; border-radius:14px; position:relative; overflow:hidden; }
+  .pair div span { position:absolute; left:6px; bottom:5px; font-size:10px; font-weight:700; color:#fff; background:#0007; padding:2px 6px; border-radius:8px; }
+  .f { background:linear-gradient(180deg,#8fb3d9 0 45%,#6b6f74 45% 100%); }
+  .r { background:linear-gradient(180deg,#a8b8c4 0 40%,#4e5257 40% 100%); }
+  .p1 { background:linear-gradient(180deg,#3b4452 0 50%,#2a2d31 50%); }
+  .meta { display:flex; align-items:center; gap:8px; padding:9px 4px 2px; font-size:14px; }
+  .meta b { font-weight:600; }
+  .tag { font-size:11px; font-weight:700; padding:3px 8px; border-radius:8px; background:var(--chip); color:var(--chipfg); }
+  .tag.lock { background:var(--lock); color:var(--bg); }
+  .saved { margin-left:auto; color:var(--muted); font-size:13px; }
+  .save { margin-left:auto; padding:7px 14px; border-radius:16px; background:var(--accent); color:var(--on); font-size:13px; font-weight:600; }
+  .muted { color:var(--muted); font-size:13px; }
+  .bar { position:absolute; left:12px; right:12px; bottom:14px; background:var(--accent); color:var(--on); border-radius:28px; padding:16px; text-align:center; font-weight:600; font-size:16px; box-shadow:0 4px 16px #0004; }
+  .prog { position:absolute; left:12px; right:12px; bottom:14px; background:var(--card); border-radius:22px; padding:14px 16px; font-size:14px; box-shadow:0 4px 16px #0003; }
+  .track { height:6px; border-radius:3px; background:var(--bg); margin-top:8px; overflow:hidden; }
+  .track i { display:block; height:100%; width:42%; background:var(--accent); }
+  .video { background:#000; aspect-ratio:16/9; display:grid; place-items:center; color:#fff; font-size:40px; }
+  .seg { display:flex; gap:8px; padding:14px 20px 0; }
+  .seg div { flex:1; text-align:center; padding:12px; border-radius:18px; background:var(--card); cursor:pointer; }
+  .btn { margin:12px 20px 0; text-align:center; padding:16px; border-radius:28px; background:var(--card); font-weight:500; cursor:pointer; }
+  .primary { background:var(--accent); color:var(--on); }
+  .label { font-size:13px; font-weight:600; color:var(--muted); padding:18px 24px 8px; }
+  .opts { display:flex; gap:8px; padding:0 20px; }
+  .opts div { flex:1; text-align:center; padding:11px 0; border-radius:16px; background:var(--card); font-size:14px; cursor:pointer; }
+  .home { background:linear-gradient(160deg,#4c5566,#22262d); justify-content:center; align-items:center; gap:14px; color:#fff; }
+  .icon { width:62px; height:62px; border-radius:50%; background:#1c1d20; display:grid; place-items:center; }
+</style>
+</head>
+<body>
+<p class="cap">1. Opening the app: connects to the camera, locked clips first &nbsp;·&nbsp; 2. Tap a clip: play front or rear &nbsp;·&nbsp; 3. Gear: settings</p>
+
+<div class="phone">
+  <div class="top">
+    <h1>Dashcam <span class="gear">⚙</span></h1>
+    <div class="status"><span class="dot"></span><span>Connected to <b>VIOFO A329S</b></span><span class="muted">48 GB free</span></div>
+    <div class="chips" id="chips"><div class="on">Locked · 6</div><div>Parking · 14</div><div>All</div></div>
+  </div>
+  <div class="scroll">
+    <div class="day">Today</div>
+    <div class="clip" onclick="this.classList.toggle('sel');count()">
+      <div class="pair"><div class="f"><span>FRONT</span></div><div class="r"><span>REAR</span></div></div>
+      <div class="meta"><b>18:42</b><span class="tag lock">Locked</span><span class="muted">1 min · 412 MB</span><span class="save">Save</span></div>
+    </div>
+    <div class="clip" onclick="this.classList.toggle('sel');count()">
+      <div class="pair"><div class="p1"><span>FRONT</span></div><div class="p1"><span>REAR</span></div></div>
+      <div class="meta"><b>07:58</b><span class="tag lock">Locked</span><span class="tag">Parking</span><span class="saved">✓ In gallery</span></div>
+    </div>
+    <div class="day">Yesterday</div>
+    <div class="clip" onclick="this.classList.toggle('sel');count()">
+      <div class="pair"><div class="f"><span>FRONT</span></div><div class="r"><span>REAR</span></div></div>
+      <div class="meta"><b>19:10</b><span class="tag lock">Locked</span><span class="muted">1 min · 405 MB</span><span class="save">Save</span></div>
+    </div>
+    <div style="height:70px"></div>
+  </div>
+  <div class="prog" id="prog"><b>Saving 1 of 2</b> · 18:42 front · 12 MB/s<div class="track"><i></i></div></div>
+  <div class="bar" id="bar" style="display:none">Save 0 clips to gallery</div>
+</div>
+
+<div class="phone">
+  <div class="video">▶</div>
+  <div class="seg"><div class="on">Front</div><div>Rear</div></div>
+  <div style="padding:14px 24px 0"><b style="font-size:20px">Today 18:42</b><div class="muted" style="margin-top:4px">Locked · front + rear · 412 MB</div></div>
+  <div class="btn primary">Save both to gallery</div>
+  <div class="btn">Save front only</div>
+  <div class="btn">Delete from camera</div>
+  <p class="muted" style="padding:0 24px">Saved clips go to the Dashcam album in your gallery.</p>
+</div>
+
+<div class="phone">
+  <div class="top"><h1>Settings</h1></div>
+  <div class="label">IMPACT SENSITIVITY WHILE DRIVING</div>
+  <div class="opts"><div>Off</div><div class="on">Low</div><div>Medium</div><div>High</div></div>
+  <div class="label">IMPACT SENSITIVITY WHEN PARKED</div>
+  <div class="opts"><div class="on">Low</div><div>Medium</div><div>High</div></div>
+  <p class="muted" style="padding:6px 24px 0">Lower these if closing the door locks a clip.</p>
+  <div class="label">AFTER SAVING</div>
+  <div class="opts"><div class="on">Keep on camera</div><div>Delete from camera</div></div>
+  <div class="label">APP</div>
+  <div class="btn">Check for update</div>
+  <p class="muted" style="padding:0 24px">Build 1</p>
+</div>
+
+<div class="phone home">
+  <div class="icon"><svg width="30" height="30" viewBox="0 0 24 24"><path fill="#e2e2e9" d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg></div>
+  <div style="font-size:13px">Dashcam</div>
+</div>
+
+<script>
+function count(){
+  const n=document.querySelectorAll('.clip.sel').length;
+  document.getElementById('bar').style.display=n?'block':'none';
+  document.getElementById('prog').style.display=n?'none':'block';
+  document.getElementById('bar').textContent='Save '+n+(n==1?' clip':' clips')+' to gallery';
+}
+document.querySelectorAll('.chips div,.seg div,.opts').forEach(g=>{
+  const items=g.classList.contains('opts')?[...g.children]:[g];
+  items.forEach(el=>el.onclick=()=>{[...el.parentNode.children].forEach(s=>s.classList.remove('on'));el.classList.add('on');});
+});
+</script>
+</body>
+</html>

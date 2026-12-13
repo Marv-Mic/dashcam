@@ -1,0 +1,222 @@
+package mt.marvin.dashcam
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import kotlin.concurrent.thread
+
+/** Gear screen: the camera's own settings, what happens after saving, the test report and app updates. */
+class SettingsActivity : Activity() {
+    private lateinit var camBox: LinearLayout
+    private lateinit var testOut: TextView
+    private lateinit var shareBtn: TextView
+    private lateinit var updateBtn: TextView
+    private var newer: Long? = null
+    private var lastTest = ""
+    private var values: MutableMap<Int, Int> = mutableMapOf()
+
+    private fun dp(v: Number) = Ui.dp(this, v)
+
+    override fun onCreate(saved: Bundle?) {
+        super.onCreate(saved)
+        val c = this
+        val col = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(24), dp(20), dp(32))
+        }
+        col.addView(Ui.text(c, "Settings", 26f, bold = true))
+
+        // After saving
+        col.addView(Ui.label(c, "AFTER SAVING A CLIP"))
+        val p = Cam.prefs(c)
+        val keep = Ui.chip(c, "Keep on camera") {}
+        val del = Ui.chip(c, "Delete from camera") {}
+        fun showDel() { val d = p.getBoolean("delete_after", false); Ui.setOn(keep, !d); Ui.setOn(del, d) }
+        keep.setOnClickListener { p.edit().putBoolean("delete_after", false).apply(); showDel() }
+        del.setOnClickListener { p.edit().putBoolean("delete_after", true).apply(); showDel() }
+        showDel()
+        val r = Ui.row(c)
+        r.addView(keep, Ui.lp(0, WRAP_CONTENT, 1f, dp(8)))
+        r.addView(del, Ui.lp(0, WRAP_CONTENT, 1f))
+        col.addView(r)
+
+        // Camera settings
+        camBox = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(camBox)
+
+        // Test
+        col.addView(Ui.label(c, "TEST THE CAMERA"))
+        val t = card()
+        t.addView(Ui.text(c, "Checks each thing the app asks the camera for. If something doesn't work, share the report with me.", 14f, R.color.muted))
+        val tr = Ui.row(c)
+        tr.addView(Ui.button(c, "Run test", primary = true) { runTest() }, Ui.lp(0, WRAP_CONTENT, 1f, dp(10)))
+        shareBtn = Ui.button(c, "Share report") { Log.share(c, lastTest.ifEmpty { "(test not run)" }) }
+        tr.addView(shareBtn, Ui.lp(0, WRAP_CONTENT, 1f))
+        t.addView(tr, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+        testOut = Ui.text(c, "", 12f).apply { setTextIsSelectable(true); visibility = View.GONE; setPadding(0, dp(12), 0, 0); typeface = android.graphics.Typeface.MONOSPACE }
+        t.addView(testOut)
+        col.addView(t)
+
+        // Wi-Fi
+        col.addView(Ui.label(c, "DASHCAM WI-FI"))
+        val w = card()
+        val ssid = p.getString("ssid", null)
+        w.addView(Ui.text(c, if (ssid != null) "Remembered: $ssid" else "Not set up yet. The app looks for a Wi-Fi starting with VIOFO.", 14f, R.color.muted))
+        w.addView(Ui.button(c, "Forget and pick again") {
+            Cam.forget(applicationContext); Ui.toast(c, "Forgotten. Open the app in the car to pick the camera again.")
+        }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+        col.addView(w)
+
+        // App
+        col.addView(Ui.label(c, "APP"))
+        val a = card()
+        a.addView(Ui.text(c, "Version build ${Updater.current(c)}", 14f, R.color.muted))
+        updateBtn = Ui.button(c, "Check for update") { update() }
+        a.addView(updateBtn, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+        col.addView(a)
+
+        setContentView(ScrollView(c).apply { addView(col) })
+        loadCamera()
+    }
+
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = Ui.round(this@SettingsActivity, R.color.card, 22)
+        setPadding(dp(18), dp(16), dp(18), dp(16))
+    }
+
+    // ---------------------------------------------------------------- camera settings
+
+    private fun loadCamera() {
+        camBox.removeAllViews()
+        camBox.addView(Ui.label(this, "CAMERA SETTINGS"))
+        if (!Cam.connected) {
+            camBox.addView(card().apply { addView(Ui.text(this@SettingsActivity, "Connect to the dashcam to change its settings.", 14f, R.color.muted)) })
+            return
+        }
+        val loading = Ui.text(this, "Reading the camera's settings…", 14f, R.color.muted)
+        camBox.addView(loading)
+        thread {
+            val s = Cam.status()
+            runOnUiThread {
+                values = s.toMutableMap()
+                camBox.removeView(loading)
+                if (s.isEmpty()) {
+                    camBox.addView(card().apply { addView(Ui.text(this@SettingsActivity, "The camera didn't send its settings. Run the test below and share it with me.", 14f, R.color.muted)) })
+                    return@runOnUiThread
+                }
+                if (!Cam.model.uppercase().startsWith("A329")) {
+                    camBox.addView(Ui.text(this, "Made for the A329S. Your ${Cam.model} may name some options differently.", 13f, R.color.muted).apply { setPadding(dp(4), 0, 0, dp(8)) })
+                }
+                for (g in Settings.groups) {
+                    val items = g.items.filter { it.cmd in s }
+                    if (items.isEmpty()) continue
+                    camBox.addView(Ui.text(this, g.name, 15f, bold = true).apply { setPadding(dp(4), dp(14), 0, dp(8)) })
+                    val box = card().apply { setPadding(dp(18), dp(4), dp(18), dp(4)) }
+                    items.forEachIndexed { i, it -> box.addView(settingRow(it, i > 0)) }
+                    camBox.addView(box)
+                }
+            }
+        }
+    }
+
+    private fun settingRow(st: Settings.Setting, divider: Boolean): View {
+        val c = this
+        val row = LinearLayout(c).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(13), 0, dp(13))
+        }
+        row.addView(Ui.text(c, st.name, 15f), Ui.lp(0, WRAP_CONTENT, 1f, dp(12)))
+        val v = Ui.text(c, label(st), 14f, R.color.accent, bold = true).apply { gravity = Gravity.END }
+        row.addView(v, Ui.lp(WRAP_CONTENT, WRAP_CONTENT))
+        row.setOnClickListener {
+            val cur = st.options.indexOfFirst { it.first == values[st.cmd] }
+            AlertDialog.Builder(c)
+                .setTitle(st.name)
+                .setSingleChoiceItems(st.options.map { it.second }.toTypedArray(), cur) { d, which ->
+                    d.dismiss()
+                    val want = st.options[which].first
+                    v.text = "Saving…"
+                    thread {
+                        val ok = applySetting(st.cmd, want)
+                        runOnUiThread {
+                            if (ok) values[st.cmd] = want
+                            v.text = label(st)
+                            if (!ok) Ui.toast(c, "The camera didn't accept that change")
+                        }
+                    }
+                }
+                .setNegativeButton("Cancel", null)
+                .show()
+        }
+        if (!divider) return row
+        return LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(View(c).apply { setBackgroundColor(getColor(R.color.bg)) }, Ui.lp(MATCH_PARENT, dp(1)))
+            addView(row)
+        }
+    }
+
+    private fun label(st: Settings.Setting): String {
+        val cur = values[st.cmd] ?: return "?"
+        return st.options.firstOrNull { it.first == cur }?.second ?: "Option $cur"
+    }
+
+    /** Some settings only change while the camera isn't recording: pause it briefly, then resume. */
+    private fun applySetting(cmd: Int, value: Int): Boolean {
+        if (Cam.set(cmd, value)) return true
+        if (cmd !in Settings.RECORD_GATED) return false
+        return try {
+            Cam.cmd(2001, par = 0)
+            Thread.sleep(1000)
+            Cam.set(cmd, value)
+        } catch (_: Exception) { false } finally {
+            try { Cam.cmd(2001, par = 1) } catch (_: Exception) {}
+        }
+    }
+
+    // ---------------------------------------------------------------- test + update
+
+    private fun runTest() {
+        testOut.visibility = View.VISIBLE
+        testOut.text = "Testing…"
+        thread {
+            val out = Log.runTest()
+            lastTest = out
+            runOnUiThread { testOut.text = out }
+        }
+    }
+
+    private fun update() {
+        val target = newer
+        if (target != null) {
+            updateBtn.text = "Downloading…"
+            thread {
+                try { Updater.install(applicationContext) } catch (e: Exception) {
+                    Ui.toast(this, "Update failed: ${e.message}")
+                    runOnUiThread { updateBtn.text = "Update now" }
+                }
+            }
+            return
+        }
+        updateBtn.text = "Checking…"
+        thread {
+            val latest = Updater.latest()
+            runOnUiThread {
+                when {
+                    latest == null -> updateBtn.text = "Couldn't check. Try again"
+                    latest > Updater.current(this) -> { newer = latest; updateBtn.text = "Update now (build $latest)" }
+                    else -> updateBtn.text = "Up to date"
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,156 @@
+package mt.marvin.dashcam
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.IBinder
+import android.provider.MediaStore
+import java.time.ZoneId
+import java.util.concurrent.LinkedBlockingDeque
+import kotlin.concurrent.withLock
+
+/**
+ * Copies clips from the camera into the phone's gallery (Movies/Dashcam), one at a time.
+ * Runs as a foreground service only while you're saving, so it keeps going if you switch apps.
+ */
+class SaveService : Service() {
+
+    data class Progress(val clip: Clip?, val done: Int, val total: Int, val bytes: Long, val size: Long, val speed: Double)
+
+    interface Listener {
+        fun onProgress(p: Progress)
+        fun onSaved(clip: Clip)
+        fun onFinished(failed: List<String>, deleted: Int)
+    }
+
+    companion object {
+        private val queue = LinkedBlockingDeque<Clip>()
+        @Volatile var running = false
+        @Volatile var listener: Listener? = null
+        @Volatile var current: Progress? = null
+        private var total = 0
+        private var done = 0
+
+        fun save(c: Context, clips: List<Clip>) {
+            val fresh = clips.filter { cl -> !Saved.has(c, cl.name) && queue.none { it.name == cl.name } }
+            if (fresh.isEmpty()) return
+            synchronized(this) { if (!running) { total = 0; done = 0 }; total += fresh.size }
+            queue.addAll(fresh)
+            c.startForegroundService(Intent(c, SaveService::class.java))
+        }
+
+        fun queued(name: String) = queue.any { it.name == name } || current?.clip?.name == name
+    }
+
+    override fun onBind(i: Intent?): IBinder? = null
+
+    override fun onStartCommand(i: Intent?, flags: Int, startId: Int): Int {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("save", "Saving clips", NotificationManager.IMPORTANCE_LOW))
+        startForeground(1, note("Saving clips…", 0, 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        if (!running) {
+            running = true
+            Thread { work() }.start()
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun note(text: String, max: Int, now: Int): Notification =
+        Notification.Builder(this, "save")
+            .setSmallIcon(R.drawable.ic_launcher_fg)
+            .setContentTitle("Dashcam")
+            .setContentText(text)
+            .setOngoing(true)
+            .apply { if (max > 0) setProgress(max, now, false) }
+            .build()
+
+    private fun work() {
+        val failed = ArrayList<String>()
+        var deleted = 0
+        val deleteAfter = Cam.prefs(this).getBoolean("delete_after", false)
+        val nm = getSystemService(NotificationManager::class.java)
+        var lastNote = 0L
+        while (true) {
+            val clip = queue.poll() ?: break
+            try {
+                copy(clip) { bytes, speed ->
+                    val p = Progress(clip, done, total, bytes, clip.size, speed)
+                    current = p
+                    listener?.onProgress(p)
+                    val now = System.currentTimeMillis()
+                    if (now - lastNote > 1000) {
+                        lastNote = now
+                        val pct = if (clip.size > 0) (bytes * 100 / clip.size).toInt() else 0
+                        nm.notify(1, note("Saving ${done + 1} of $total", 100, pct))
+                    }
+                }
+                Saved.add(this, clip.name)
+                listener?.onSaved(clip)
+                if (deleteAfter && Cam.delete(clip.path)) deleted++
+            } catch (e: Exception) {
+                failed += clip.name
+            }
+            done++
+        }
+        current = null
+        running = false
+        listener?.onFinished(failed, deleted)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun copy(clip: Clip, progress: (Long, Double) -> Unit) {
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, clip.name)
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Dashcam")
+            put(MediaStore.Video.Media.DATE_TAKEN, clip.time.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
+            put(MediaStore.Video.Media.IS_PENDING, 1)
+        }
+        val uri = contentResolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
+            ?: throw IllegalStateException("Gallery refused the file")
+        var ok = false
+        try {
+            Cam.lock.withLock {
+                val (con, input) = Cam.stream(clip.path)
+                try {
+                    val expected = con.contentLengthLong
+                    contentResolver.openOutputStream(uri)!!.use { out ->
+                        val buf = ByteArray(256 * 1024)
+                        var total = 0L
+                        val start = System.nanoTime()
+                        var last = 0L
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            total += n
+                            val now = System.nanoTime()
+                            if (now - last > 250_000_000) {
+                                last = now
+                                progress(total, total / ((now - start) / 1e9).coerceAtLeast(0.001))
+                            }
+                        }
+                        if (expected > 0 && total < expected) throw IllegalStateException("Download cut short")
+                    }
+                } finally { input.close(); con.disconnect() }
+            }
+            contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+            ok = true
+        } finally {
+            if (!ok) contentResolver.delete(uri, null, null)
+        }
+    }
+}
+
+/** Names of clips already in the gallery, so they show a tick. */
+object Saved {
+    private fun p(c: Context) = c.getSharedPreferences("saved", Context.MODE_PRIVATE)
+    fun has(c: Context, name: String) = p(c).getBoolean(name, false)
+    fun add(c: Context, name: String) = p(c).edit().putBoolean(name, true).apply()
+}

@@ -1,0 +1,266 @@
+package mt.marvin.dashcam
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.LinkProperties
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.wifi.WifiNetworkSpecifier
+import android.os.PatternMatcher
+import java.io.InputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
+
+/**
+ * Everything that talks to the dashcam. The camera runs its own Wi-Fi with a small web server
+ * (Novatek "netapp" interface, same as the official app uses). The phone joins that Wi-Fi only for
+ * this app, so the rest of the phone keeps using mobile data.
+ */
+object Cam {
+    const val DEFAULT_HOST = "192.168.1.254"
+    const val DEFAULT_PASS = "12345678"
+    const val SSID_PREFIX = "VIOFO"
+
+    @Volatile var network: Network? = null
+    @Volatile var host: String = DEFAULT_HOST
+    @Volatile var model: String = ""
+    private var callback: ConnectivityManager.NetworkCallback? = null
+
+    /** The camera serves one request at a time and drops overlapping ones, so every request queues here. */
+    val lock = ReentrantLock(true)
+
+    fun prefs(c: Context) = c.getSharedPreferences("cam", Context.MODE_PRIVATE)
+
+    val connected get() = network != null
+
+    interface Listener {
+        fun onStatus(text: String)
+        fun onConnected()
+        fun onFailed(text: String)
+    }
+
+    /** Find the camera: first a Wi-Fi the phone is already on, otherwise ask Android to join it. */
+    fun connect(c: Context, l: Listener) {
+        val cm = c.getSystemService(ConnectivityManager::class.java)
+        network?.let { n -> if (probe(n, host) != null) { l.onConnected(); return } }
+        release(c)
+
+        // Already joined from the Wi-Fi settings?
+        @Suppress("DEPRECATION")
+        for (n in cm.allNetworks) {
+            val caps = cm.getNetworkCapabilities(n) ?: continue
+            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) continue
+            var h = gateway(cm.getLinkProperties(n))
+            var fw = probe(n, h)
+            if (fw == null && h != DEFAULT_HOST) { h = DEFAULT_HOST; fw = probe(n, h) }
+            if (fw != null) { use(c, n, h, fw); l.onConnected(); return }
+        }
+
+        val p = prefs(c)
+        val ssid = p.getString("ssid", null)
+        val pass = p.getString("pass", DEFAULT_PASS) ?: DEFAULT_PASS
+        val spec = WifiNetworkSpecifier.Builder().apply {
+            if (ssid != null) setSsid(ssid) else setSsidPattern(PatternMatcher(SSID_PREFIX, PatternMatcher.PATTERN_PREFIX))
+            if (pass.isNotEmpty()) setWpa2Passphrase(pass)
+        }.build()
+        val req = NetworkRequest.Builder()
+            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .setNetworkSpecifier(spec)
+            .build()
+        Log.add("Requesting Wi-Fi " + (ssid ?: "$SSID_PREFIX*"))
+        l.onStatus(if (ssid == null) "Pick your dashcam's Wi-Fi…" else "Joining the dashcam's Wi-Fi…")
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            var done = false
+            override fun onAvailable(n: Network) {
+                if (done) return
+                done = true
+                Thread {
+                    l.onStatus("Talking to the camera…")
+                    val h = gateway(cm.getLinkProperties(n))
+                    var fw: String? = null
+                    var useHost = h
+                    for (i in 0 until 6) { // the camera's web server can take a few seconds after Wi-Fi joins
+                        fw = probe(n, h)
+                        if (fw == null && h != DEFAULT_HOST) { fw = probe(n, DEFAULT_HOST); if (fw != null) useHost = DEFAULT_HOST }
+                        if (fw != null) break
+                        Thread.sleep(1000)
+                    }
+                    val found = fw
+                    if (found == null) { l.onFailed("Joined the Wi-Fi but the camera didn't answer. Try again."); return@Thread }
+                    use(c, n, useHost, found)
+                    rememberSsid(c)
+                    l.onConnected()
+                }.start()
+            }
+            override fun onUnavailable() {
+                Log.add("Wi-Fi request: unavailable")
+                callback = null
+                l.onFailed(if (ssid == null) "Couldn't find the dashcam's Wi-Fi. Is the car on and the camera's Wi-Fi switched on?"
+                           else "Couldn't reach $ssid. Is the car on and the camera's Wi-Fi switched on?")
+            }
+            override fun onLost(n: Network) {
+                if (n == network) { network = null; l.onFailed("Lost the dashcam's Wi-Fi.") }
+            }
+        }
+        callback = cb
+        cm.requestNetwork(req, cb, 30000)
+    }
+
+    private fun use(c: Context, n: Network, h: String, fw: String) {
+        Log.add("Connected: host $h, firmware $fw")
+        network = n
+        host = h
+        model = Regex("VIOFO_([A-Z0-9]+)", RegexOption.IGNORE_CASE).find(fw)?.groupValues?.get(1)?.uppercase()
+            ?: fw.substringBefore("_V").ifEmpty { "Viofo" }
+        // Bind the whole app to the camera so the video player streams from it too.
+        c.getSystemService(ConnectivityManager::class.java).bindProcessToNetwork(n)
+    }
+
+    /** Ask the camera for its own Wi-Fi name so next time Android can join it without asking. */
+    private fun rememberSsid(c: Context) {
+        try {
+            val r = cmd(3029)
+            val ssid = tag(r, "SSID")
+            val pass = tag(r, "PASSPHRASE") ?: tag(r, "PASSWORD")
+            if (ssid.isNullOrBlank()) return
+            val e = prefs(c).edit().putString("ssid", ssid)
+            if (!pass.isNullOrBlank()) e.putString("pass", pass)
+            e.apply()
+        } catch (_: Exception) {}
+    }
+
+    fun forget(c: Context) { prefs(c).edit().remove("ssid").apply(); release(c) }
+
+    fun release(c: Context) {
+        val cm = c.getSystemService(ConnectivityManager::class.java)
+        callback?.let { try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {} }
+        callback = null
+        network = null
+        cm.bindProcessToNetwork(null)
+    }
+
+    private fun gateway(lp: LinkProperties?): String {
+        lp ?: return DEFAULT_HOST
+        lp.dhcpServerAddress?.hostAddress?.let { return it }
+        lp.routes.firstOrNull { it.isDefaultRoute && it.gateway != null }?.gateway?.hostAddress?.let { return it }
+        return DEFAULT_HOST
+    }
+
+    /** Returns the firmware string if a Viofo camera answers on this network, else null. */
+    private fun probe(n: Network, h: String): String? = try {
+        val con = n.openConnection(URL("http://$h/?custom=1&cmd=3012")) as HttpURLConnection
+        con.connectTimeout = 2000; con.readTimeout = 3000
+        try {
+            val body = con.inputStream.bufferedReader().use { it.readText() }
+            tag(body, "String")?.takeIf { it.isNotBlank() } ?: if (body.contains("<Function>")) "Viofo" else null
+        } finally { con.disconnect() }
+    } catch (_: Exception) { null }
+
+    // ---------------------------------------------------------------- requests
+
+    fun open(pathAndQuery: String, timeoutMs: Int = 10000): HttpURLConnection {
+        val n = network ?: throw IllegalStateException("Not connected to the dashcam")
+        val con = n.openConnection(URL("http://$host$pathAndQuery")) as HttpURLConnection
+        con.connectTimeout = 5000
+        con.readTimeout = timeoutMs
+        return con
+    }
+
+    fun get(pathAndQuery: String, timeoutMs: Int = 10000): String = lock.withLock {
+        try {
+            val con = open(pathAndQuery, timeoutMs)
+            try {
+                val body = con.inputStream.bufferedReader().use { it.readText() }
+                Log.add("GET $pathAndQuery -> ${con.responseCode}, ${body.length} chars: ${body.take(160).replace(Regex("\\s+"), " ")}")
+                body
+            } finally { con.disconnect() }
+        } catch (e: Exception) {
+            Log.add("GET $pathAndQuery failed: ${e.javaClass.simpleName} ${e.message}")
+            throw e
+        }
+    }
+
+    fun cmd(cmd: Int, par: Int? = null, str: String? = null): String {
+        val q = StringBuilder("/?custom=1&cmd=$cmd")
+        if (par != null) q.append("&par=$par")
+        if (str != null) q.append("&str=").append(URLEncoder.encode(str, "UTF-8").replace("%2F", "/"))
+        return get(q.toString())
+    }
+
+    fun tag(body: String, name: String): String? =
+        Regex("<$name>([^<]*)</$name>", RegexOption.IGNORE_CASE).find(body)?.groupValues?.get(1)?.trim()
+
+    fun url(path: String) = "http://$host$path"
+
+    // ---------------------------------------------------------------- files
+
+    fun list(): List<Clip> {
+        val out = ArrayList<Clip>()
+        try {
+            val xml = get("/?custom=1&cmd=3015&par=1", 30000)
+            for (m in Regex("<File>(.*?)</File>", RegexOption.DOT_MATCHES_ALL).findAll(xml)) {
+                val b = m.groupValues[1]
+                val name = tag(b, "NAME") ?: continue
+                val path = "/" + (tag(b, "FPATH") ?: continue).replace(Regex("^[A-Za-z]:"), "").replace('\\', '/').trimStart('/')
+                val attr = tag(b, "ATTR")?.toIntOrNull() ?: 0
+                Clip.parse(name, path, tag(b, "SIZE")?.toLongOrNull() ?: 0, attr == 33)?.let { out += it }
+            }
+            if (out.isNotEmpty() || xml.contains("LIST", true)) return out
+        } catch (_: Exception) {}
+        // Fallback: the plain folder listings.
+        val re = Regex("<a href=\"([^\"]+\\.MP4)\"><b>([^<]+)</b></a><td align=right>\\s*([\\d.]+)\\s*([KMGT]?B)", RegexOption.IGNORE_CASE)
+        for (dir in listOf("/DCIM/Movie", "/DCIM/Movie/Parking", "/DCIM/Movie/RO")) {
+            val html = try { get(dir, 30000) } catch (_: Exception) { continue }
+            for (m in re.findAll(html)) {
+                val mult = when (m.groupValues[4].uppercase()) { "KB" -> 1L shl 10; "MB" -> 1L shl 20; "GB" -> 1L shl 30; else -> 1L }
+                Clip.parse(m.groupValues[2], m.groupValues[1], (m.groupValues[3].toDouble() * mult).toLong(), dir.endsWith("/RO"))?.let { out += it }
+            }
+        }
+        return out
+    }
+
+    /** Small preview picture the camera keeps inside each clip. */
+    fun thumb(path: String): ByteArray? = lock.withLock {
+        val con = open("$path?custom=1&cmd=4001", 8000)
+        try {
+            if (con.responseCode != 200) { Log.add("Thumb $path -> ${con.responseCode}"); return null }
+            val bytes = con.inputStream.use { it.readBytes() }
+            if (bytes.size > 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()) bytes else null
+        } finally { con.disconnect() }
+    }
+
+    fun delete(path: String): Boolean = try {
+        val r = cmd(4003, str = path)
+        tag(r, "Status") == "0"
+    } catch (_: Exception) { false }
+
+    fun freeBytes(): Long? = try { tag(cmd(3017), "Value")?.toLongOrNull() } catch (_: Exception) { null }
+
+    /** Current value of every setting: cmd -> value. */
+    fun status(): Map<Int, Int> = try {
+        Regex("<Cmd>(\\d+)</Cmd>\\s*<Status>(-?\\d+)</Status>").findAll(cmd(3014))
+            .associate { it.groupValues[1].toInt() to it.groupValues[2].toInt() }
+    } catch (_: Exception) { emptyMap() }
+
+    /** Change one setting and read it back. */
+    fun set(id: Int, value: Int): Boolean {
+        try { cmd(id, par = value) } catch (_: Exception) { return false }
+        repeat(3) {
+            Thread.sleep(400)
+            if (status()[id] == value) return true
+        }
+        return false
+    }
+
+    /** Opens a clip for reading. Caller must hold [lock] and close the stream. */
+    fun stream(path: String, from: Long = 0): Pair<HttpURLConnection, InputStream> {
+        val con = open(path, 30000)
+        if (from > 0) con.setRequestProperty("Range", "bytes=$from-")
+        return con to con.inputStream
+    }
+}
