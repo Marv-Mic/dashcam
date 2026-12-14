@@ -9,7 +9,7 @@ import android.media.MediaMetadataRetriever
  * Android's decoder reads just the start of the file (index + first frame) through range requests.
  */
 object Frame {
-    private class RangeSource(val path: String, val size: Long) : MediaDataSource() {
+    private class RangeSource(val path: String, val total: Long) : MediaDataSource() {
         private val block = 256 * 1024
         private val cache = LinkedHashMap<Long, ByteArray>(16, 0.75f, true)
         var fetched = 0L
@@ -17,7 +17,7 @@ object Frame {
         private fun blockAt(i: Long): ByteArray {
             cache[i]?.let { return it }
             val from = i * block
-            val to = minOf(from + block, size) - 1
+            val to = minOf(from + block, total) - 1
             Cam.lock.lock()
             val data = try {
                 val con = Cam.open(path, 10000)
@@ -39,7 +39,7 @@ object Frame {
         }
 
         override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-            if (position >= this.size) return -1
+            if (position >= total) return -1
             val b = blockAt(position / block)
             val start = (position % block).toInt()
             if (start >= b.size) return -1
@@ -48,7 +48,7 @@ object Frame {
             return n
         }
 
-        override fun getSize() = size
+        override fun getSize() = total
         override fun close() {}
     }
 
