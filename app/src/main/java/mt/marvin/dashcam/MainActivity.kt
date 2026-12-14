@@ -41,7 +41,10 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
     private lateinit var statusText: TextView
     private lateinit var statusRight: TextView
     private lateinit var tripLine: TextView
-    private lateinit var parkLine: TextView
+    private lateinit var mainBtn: TextView
+    private lateinit var parkTile: Pair<View, Pair<TextView, TextView>>
+    private lateinit var fuelTile: Pair<View, Pair<TextView, TextView>>
+    private lateinit var tripTile: Pair<View, Pair<TextView, TextView>>
     private lateinit var chips: List<TextView>
     private lateinit var list: ListView
     private lateinit var empty: TextView
@@ -58,89 +61,86 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         super.onCreate(saved)
         Updater.app = applicationContext
         val c = this
-        val root = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        val root = FrameLayout(c)
 
+        // Everything above the clips scrolls away with the list, so the clips get the whole screen.
         val top = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(20), dp(20), 0)
+            setPadding(0, dp(24), 0, 0)
         }
         val title = Ui.row(c).apply { gravity = Gravity.CENTER_VERTICAL }
         val name = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-        name.addView(Ui.text(c, Car.NAME, 24f, bold = true))
-        name.addView(Ui.text(c, Car.PLATE, 12f, R.color.muted, bold = true))
+        name.addView(Ui.text(c, Car.PLATE, 12f, R.color.muted, bold = true).apply { letterSpacing = 0.12f })
+        name.addView(Ui.text(c, Car.NAME, 30f, bold = true).apply { setPadding(0, dp(2), 0, dp(2)) })
         title.addView(name, Ui.lp(0, WRAP_CONTENT, 1f))
-        title.addView(Ui.text(c, "Live", 14f, bold = true).apply {
-            gravity = Gravity.CENTER
-            background = Ui.round(c, R.color.card, 20)
-            setPadding(dp(14), 0, dp(14), 0)
-            setOnClickListener {
-                if (Cam.connected) startActivity(Intent(c, LiveActivity::class.java))
-                else Ui.toast(c, "Connect to the dashcam first")
-            }
-        }, Ui.lp(WRAP_CONTENT, dp(40), end = dp(8)))
-        title.addView(Ui.text(c, "Fuel", 14f, bold = true).apply {
-            gravity = Gravity.CENTER
-            background = Ui.round(c, R.color.card, 20)
-            setPadding(dp(14), 0, dp(14), 0)
-            setOnClickListener { startActivity(Intent(c, FuelActivity::class.java)) }
-        }, Ui.lp(WRAP_CONTENT, dp(40), end = dp(6)))
-        title.addView(Ui.text(c, "Trips", 14f, bold = true).apply {
-            gravity = Gravity.CENTER
-            background = Ui.round(c, R.color.card, 20)
-            setPadding(dp(14), 0, dp(14), 0)
-            setOnClickListener { startActivity(Intent(c, TripsActivity::class.java)) }
-        }, Ui.lp(WRAP_CONTENT, dp(40), end = dp(6)))
-        title.addView(Ui.text(c, "⚙", 20f).apply {
-            gravity = Gravity.CENTER
-            background = Ui.round(c, R.color.card, 20)
-            setOnClickListener { startActivity(Intent(c, SettingsActivity::class.java)) }
-        }, Ui.lp(dp(40), dp(40)))
+        title.addView(iconButton(R.drawable.ic_settings, "Settings") { startActivity(Intent(c, SettingsActivity::class.java)) },
+            Ui.lp(dp(48), dp(48)))
         top.addView(title)
 
-        val status = Ui.row(c).apply {
-            gravity = Gravity.CENTER_VERTICAL
-            background = Ui.round(c, R.color.card, 18)
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            setOnClickListener { if (!Cam.connected && !connecting) connect() }
+        // Status card: connection status and one big button.
+        val hero = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.round(c, R.color.card, 28)
+            setPadding(dp(18), dp(18), dp(18), dp(18))
         }
+        val status = Ui.row(c).apply { gravity = Gravity.CENTER_VERTICAL }
         dot = View(c).apply { background = Ui.round(c, R.color.muted, 5) }
         status.addView(dot, Ui.lp(dp(10), dp(10), end = dp(10)))
-        statusText = Ui.text(c, "", 14f)
-        status.addView(statusText, Ui.lp(0, WRAP_CONTENT, 1f))
+        statusText = Ui.text(c, "", 15f, bold = true)
+        status.addView(statusText, Ui.lp(0, WRAP_CONTENT, 1f, dp(8)))
         statusRight = Ui.text(c, "", 13f, R.color.muted)
         status.addView(statusRight)
-        top.addView(status, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
-        parkLine = Ui.text(c, "", 13f, R.color.accent, bold = true).apply {
-            setPadding(dp(4), dp(8), 0, 0)
-            visibility = View.GONE
-            setOnClickListener { Park.directions(c) }
+        hero.addView(status)
+        tripLine = Ui.text(c, "", 12f, R.color.muted).apply { setPadding(dp(20), dp(4), 0, 0); visibility = View.GONE }
+        hero.addView(tripLine)
+        mainBtn = Ui.button(c, "Connect", primary = true) {
+            when {
+                Cam.connected -> startActivity(Intent(c, LiveActivity::class.java))
+                !connecting -> connect()
+            }
         }
-        top.addView(parkLine)
-        tripLine = Ui.text(c, "", 12f, R.color.muted).apply { setPadding(dp(4), dp(6), 0, 0); visibility = View.GONE }
-        top.addView(tripLine)
+        hero.addView(mainBtn, Ui.lp(MATCH_PARENT, dp(52)).apply { topMargin = dp(14) })
+        top.addView(hero, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(14) })
 
-        val chipRow = Ui.row(c).apply { setPadding(0, dp(14), 0, dp(4)) }
+        // Three quick tiles.
+        val tiles = Ui.row(c)
+        parkTile = tile(R.drawable.ic_pin) { if (Park.get(c) != null) Park.directions(c) else Ui.toast(c, "Connect once after a drive and I'll know where you parked") }
+        fuelTile = tile(R.drawable.ic_fuel) { startActivity(Intent(c, FuelActivity::class.java)) }
+        tripTile = tile(R.drawable.ic_map) { startActivity(Intent(c, TripsActivity::class.java)) }
+        tiles.addView(parkTile.first, Ui.lp(0, WRAP_CONTENT, 1f, dp(10)))
+        tiles.addView(fuelTile.first, Ui.lp(0, WRAP_CONTENT, 1f, dp(10)))
+        tiles.addView(tripTile.first, Ui.lp(0, WRAP_CONTENT, 1f))
+        top.addView(tiles, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
+
+        // Clips heading with the filter segments.
+        val clipsHead = Ui.row(c).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(22), 0, dp(6)) }
+        clipsHead.addView(Ui.text(c, "Clips", 20f, bold = true), Ui.lp(0, WRAP_CONTENT, 1f))
+        val seg = Ui.row(c).apply { background = Ui.round(c, R.color.card, 20); setPadding(dp(3), dp(3), dp(3), dp(3)) }
         chips = Filter.values().map { f ->
-            Ui.chip(c, "") { filter = f; selected.clear(); render() }.also { chipRow.addView(it, Ui.lp(WRAP_CONTENT, WRAP_CONTENT, end = dp(8))) }
+            Ui.chip(c, "") { filter = f; selected.clear(); render() }.apply {
+                textSize = 13f
+                setPadding(dp(12), dp(7), dp(12), dp(7))
+            }.also { seg.addView(it) }
         }
-        top.addView(chipRow)
-        root.addView(top)
+        clipsHead.addView(seg)
+        top.addView(clipsHead)
+        empty = Ui.text(c, "", 15f, R.color.muted).apply {
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(40), dp(24), dp(40))
+        }
+        top.addView(empty)
 
-        val frame = FrameLayout(c)
         list = ListView(c).apply {
             divider = null
             dividerHeight = 0
             selector = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
-            setPadding(dp(20), dp(4), dp(20), dp(96))
+            setPadding(dp(20), 0, dp(20), dp(96))
             clipToPadding = false
+            addHeaderView(top, null, false)
             adapter = this@MainActivity.adapter
         }
-        frame.addView(list, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        empty = Ui.text(c, "", 15f, R.color.muted).apply {
-            gravity = Gravity.CENTER
-            setPadding(dp(32), 0, dp(32), dp(80))
-        }
-        frame.addView(empty, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        root.addView(list, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        val frame = root
 
         progressCard = LinearLayout(c).apply {
             orientation = LinearLayout.VERTICAL
@@ -164,7 +164,6 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         frame.addView(selectBar, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply {
             setMargins(dp(12), 0, dp(12), dp(14))
         })
-        root.addView(frame, Ui.lp(MATCH_PARENT, 0, 1f))
         setContentView(root)
 
         val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
@@ -192,7 +191,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         SaveService.current?.let { onProgress(it) }
         Thumbs.paused = false
         if (Cam.connected && captures.isNotEmpty()) render()
-        else if (!Cam.connected && !connecting && ::statusText.isInitialized && statusRight.text == "Connect") connect(quiet = true)
+        else if (!Cam.connected && !connecting && ::statusText.isInitialized && mainBtn.text == "Connect") connect(quiet = true)
     }
 
     override fun onPause() {
@@ -242,19 +241,64 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
     private fun setStatus(color: Int, text: String, right: String) {
         dot.background = Ui.round(this, color, 5)
         statusText.text = text
-        statusRight.text = right
-        statusRight.setTextColor(getColor(if (right == "Retry" || right == "Connect") R.color.accent else R.color.muted))
-        statusRight.typeface = android.graphics.Typeface.create("sans-serif-medium", if (right == "Retry" || right == "Connect") android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+        val action = right == "Retry" || right == "Connect"
+        statusRight.text = if (action) "" else right
+        mainBtn.text = when {
+            Cam.connected -> "Live view"
+            action -> right
+            else -> "Connecting…"
+        }
+        mainBtn.alpha = if (!Cam.connected && !action) 0.6f else 1f
     }
 
-    private fun showPark() {
+    private fun showPark() = showTiles()
+
+    /** Fills the Parked / Fuel / This week tiles. Cheap: reads small local files only. */
+    private fun showTiles() {
         val spot = Park.get(this)
-        parkLine.visibility = if (spot == null || Cam.connected) View.GONE else View.VISIBLE
         if (spot != null) {
             val t = java.time.Instant.ofEpochSecond(spot.epoch).atZone(java.time.ZoneId.systemDefault())
             val day = dayName(t.toLocalDate())
-            parkLine.text = "🅿  Car parked ${if (day == "Today") "at" else day + ","} ${t.format(DateTimeFormatter.ofPattern("HH:mm"))} · Walk there"
+            parkTile.second.first.text = "Parked " + (if (day == "Today") "" else if (day == "Yesterday") "yest. " else t.format(DateTimeFormatter.ofPattern("d MMM "))) + t.format(DateTimeFormatter.ofPattern("HH:mm"))
+            parkTile.second.second.text = "Walk there"
+        } else { parkTile.second.first.text = "Parked"; parkTile.second.second.text = "Not yet" }
+        val st = Car.stats(this)
+        fuelTile.second.first.text = "Fuel"
+        fuelTile.second.second.text = if (st != null) "%.1f L/100".format(st.lPer100) else "Add fill-up"
+        val week = try { Trips.trips(this).filter { it.start >= System.currentTimeMillis() / 1000 - 7 * 86400 } } catch (_: Exception) { emptyList() }
+        val km = week.sumOf { it.km }
+        tripTile.second.first.text = "This week"
+        tripTile.second.second.text = if (week.isEmpty()) "No trips" else "%.0f km · €%.0f".format(km, km * Car.costPerKm(this))
+    }
+
+    private fun tile(icon: Int, onClick: () -> Unit): Pair<View, Pair<TextView, TextView>> {
+        val c = this
+        val box = LinearLayout(c).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.round(c, R.color.card, 22)
+            setPadding(dp(12), dp(14), dp(12), dp(14))
+            isClickable = true
+            setOnClickListener { onClick() }
         }
+        box.addView(ImageView(c).apply {
+            setImageResource(icon)
+            imageTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.chip_on_fg))
+            background = Ui.round(c, R.color.chip_on, 12)
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+        }, Ui.lp(dp(34), dp(34)))
+        val small = Ui.text(c, "", 12f, R.color.muted).apply { setPadding(0, dp(10), 0, dp(2)); maxLines = 1 }
+        val big = Ui.text(c, "", 14f, bold = true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        box.addView(small); box.addView(big)
+        return box to (small to big)
+    }
+
+    private fun iconButton(icon: Int, desc: String, onClick: () -> Unit) = ImageView(this).apply {
+        setImageResource(icon)
+        contentDescription = desc
+        imageTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.fg))
+        background = Ui.round(this@MainActivity, R.color.card, 24)
+        setPadding(dp(12), dp(12), dp(12), dp(12))
+        setOnClickListener { onClick() }
     }
 
     private fun refresh() = thread {
@@ -307,7 +351,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         adapter.notifyDataSetChanged()
         empty.visibility = if (out.isEmpty()) View.VISIBLE else View.GONE
         empty.text = when {
-            !Cam.connected -> "In the car with it switched on?\nTap Connect at the top."
+            !Cam.connected -> "In the car with the camera on?\nTap Connect above."
             captures.isEmpty() -> "Loading clips…"
             filter == Filter.LOCKED -> if (captures.any { it.doorSlam }) "No locked clips, apart from ${captures.count { it.doorSlam }} likely door slams (under Parking)." else "No locked clips."
             filter == Filter.PARKING -> "No parking clips."
