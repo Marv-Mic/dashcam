@@ -31,7 +31,7 @@ object Gps {
         return filter(out)
     }
 
-    private fun boxes(b: ByteArray): String {
+    fun boxes(b: ByteArray): String {
         val bb = ByteBuffer.wrap(b).order(ByteOrder.BIG_ENDIAN)
         val names = ArrayList<String>()
         var off = 0
@@ -52,7 +52,7 @@ object Gps {
         return names.joinToString(" ")
     }
 
-    private fun range(path: String, from: Long, to: Long): ByteArray? = try {
+    fun range(path: String, from: Long, to: Long): ByteArray? = try {
         Cam.lock.lock()
         try {
             val con = Cam.open(path, 8000)
@@ -70,7 +70,7 @@ object Gps {
     } catch (e: Exception) { Log.add("GPS read failed: ${e.message}"); null }
 
     /** Walk ftyp/…/moov and return the (offset, size) list from the "gps " box. */
-    private fun gpsTable(b: ByteArray): List<Pair<Long, Int>>? {
+    fun gpsTable(b: ByteArray): List<Pair<Long, Int>>? {
         val bb = ByteBuffer.wrap(b).order(ByteOrder.BIG_ENDIAN)
         var off = 0
         while (off + 8 <= b.size) {
