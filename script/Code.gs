@@ -40,10 +40,15 @@ function doPost(e) {
   return json({ error: 'unknown action' });
 }
 
-// Free space left in the Google account (Drive, Gmail and Photos share it).
+// Free space left in the whole Google account (Drive, Gmail and Photos share it).
 function freeBytes() {
-  const limit = DriveApp.getStorageLimit();
-  return limit > 0 ? limit - DriveApp.getStorageUsed() : -1;
+  const res = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/about?fields=storageQuota', {
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true
+  });
+  if (res.getResponseCode() !== 200) return -1;
+  const q = JSON.parse(res.getContentText()).storageQuota || {};
+  if (!q.limit) return -1; // unlimited
+  return Number(q.limit) - Number(q.usage || 0);
 }
 
 function folderId() {
