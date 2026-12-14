@@ -131,6 +131,22 @@ class SettingsActivity : Activity() {
                 if (!Cam.model.uppercase().startsWith("A329")) {
                     camBox.addView(Ui.text(this, "Made for the A329S. Your ${Cam.model} may name some options differently.", 13f, R.color.muted).apply { setPadding(dp(4), 0, 0, dp(8)) })
                 }
+                camBox.addView(card().apply {
+                    addView(Ui.text(this@SettingsActivity, "Parking without the door-slam nagging", 15f, bold = true))
+                    addView(Ui.text(this@SettingsActivity, "Keeps parking mode on. Sets impact sensitivity when parked to Low, waits 90 s after you switch off, and stops the \"impact detected\" announcement when you come back.", 13f, R.color.muted).apply { setPadding(0, dp(4), 0, dp(10)) })
+                    val b = Ui.button(this@SettingsActivity, "Apply", primary = true) {}
+                    b.setOnClickListener {
+                        b.text = "Applying…"
+                        thread {
+                            val ok = listOf(8204 to 1, 8233 to 1, 9349 to 0).map { (id, v) -> applySetting(id, v).also { if (it) values[id] = v } }
+                            runOnUiThread {
+                                b.text = if (ok.all { it }) "Done" else "Some didn't apply"
+                                loadCamera()
+                            }
+                        }
+                    }
+                    addView(b)
+                }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) })
                 for (g in Settings.groups) {
                     val items = g.items.filter { it.cmd in s }
                     if (items.isEmpty()) continue

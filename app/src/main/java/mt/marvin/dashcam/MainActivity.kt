@@ -249,7 +249,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
             showPark()
             captures = Capture.group(clips)
             Trips.sync(applicationContext, clips)
-            if (filter == Filter.LOCKED && captures.none { it.locked }) filter = Filter.ALL
+            if (filter == Filter.LOCKED && captures.none { it.important }) filter = Filter.ALL
             statusRight.text = if (free != null) "${gb(free)} free" else ""
             render()
         }
@@ -266,7 +266,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
 
     private fun render() {
         val counts = mapOf(
-            Filter.LOCKED to captures.count { it.locked },
+            Filter.LOCKED to captures.count { it.important },
             Filter.PARKING to captures.count { it.parking },
             Filter.ALL to captures.size,
         )
@@ -277,7 +277,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
             Ui.setOn(chip, f == filter)
         }
         val shown = captures.filter {
-            when (filter) { Filter.LOCKED -> it.locked; Filter.PARKING -> it.parking; Filter.ALL -> true }
+            when (filter) { Filter.LOCKED -> it.important; Filter.PARKING -> it.parking; Filter.ALL -> true }
         }
         val out = ArrayList<Row>()
         var day: LocalDate? = null
@@ -292,7 +292,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         empty.text = when {
             !Cam.connected -> "Sit in the car with it switched on.\nThe app joins the dashcam's Wi-Fi by itself."
             captures.isEmpty() -> "Loading clips…"
-            filter == Filter.LOCKED -> "No locked clips."
+            filter == Filter.LOCKED -> if (captures.any { it.doorSlam }) "No locked clips, apart from ${captures.count { it.doorSlam }} likely door slams (under Parking)." else "No locked clips."
             filter == Filter.PARKING -> "No parking clips."
             else -> "No clips on the camera."
         }
@@ -406,7 +406,8 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
             rear.visibility = if (cap.rear == null) View.INVISIBLE else View.VISIBLE
             time.text = cap.time.format(DateTimeFormatter.ofPattern("HH:mm"))
             tags.removeAllViews()
-            if (cap.locked) tags.addView(tag(c, "Locked", R.color.lock, R.color.on_lock))
+            if (cap.doorSlam) tags.addView(tag(c, "Door?", R.color.card, R.color.muted).apply { background = Ui.round(c, R.color.bg, 8) })
+            else if (cap.locked) tags.addView(tag(c, "Locked", R.color.lock, R.color.on_lock))
             if (cap.parking) tags.addView(tag(c, "Parking", R.color.chip_on, R.color.chip_on_fg))
             info.text = "${cap.size shr 20} MB"
             when (savedState(cap)) {
