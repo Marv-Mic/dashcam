@@ -20,7 +20,7 @@ function doGet() {
 
 function doPost(e) {
   const req = JSON.parse(e.postData.contents);
-  if (req.action === 'ping') return json({ ok: true });
+  if (req.action === 'ping') return json({ ok: true, free: freeBytes() });
   if (req.action === 'start') {
     const res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', {
       method: 'post',
@@ -35,9 +35,15 @@ function doPost(e) {
     });
     const h = res.getHeaders();
     const loc = h['Location'] || h['location'];
-    return json(loc ? { url: loc } : { error: res.getResponseCode() + ' ' + res.getContentText().slice(0, 300) });
+    return json(loc ? { url: loc, free: freeBytes() } : { error: res.getResponseCode() + ' ' + res.getContentText().slice(0, 300) });
   }
   return json({ error: 'unknown action' });
+}
+
+// Free space left in the Google account (Drive, Gmail and Photos share it).
+function freeBytes() {
+  const limit = DriveApp.getStorageLimit();
+  return limit > 0 ? limit - DriveApp.getStorageUsed() : -1;
 }
 
 function folderId() {

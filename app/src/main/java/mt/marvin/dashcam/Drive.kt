@@ -125,6 +125,7 @@ object Drive {
                         200, 201 -> return true
                         308 -> offset = range?.substringAfter('-')?.toLongOrNull()?.plus(1) ?: (offset + len)
                         404, 410 -> { item.session = null; update(c, item, remove = false); throw IllegalStateException("Upload session expired") }
+                        403 -> { warn(c, "Google Drive is full", "Saved clips are staying on your phone until you free up space in your Google account."); throw IllegalStateException("Drive said 403") }
                         else -> throw IllegalStateException("Drive said $code")
                     }
                 }
@@ -139,6 +140,10 @@ object Drive {
         val body = JSONObject().put("action", "start").put("name", item.name).put("size", item.size).put("mime", "video/mp4").toString()
         val out = post(net, c.driveUrl, body)
         val o = JSONObject(out)
+        val free = o.optLong("free", -1)
+        if (free in 0 until 1_073_741_824L) warn(c, "Google Drive is nearly full",
+            "%.1f GB left in your Google account. Clips keep uploading until it's full; free up space at one.google.com.".format(free / 1073741824.0))
+        if (out.contains("storageQuota")) { warn(c, "Google Drive is full", "Saved clips are staying on your phone until you free up space in your Google account."); throw IllegalStateException("Drive full") }
         return o.optString("url").ifEmpty { throw IllegalStateException("Drive script: ${o.optString("error", out.take(200))}") }
     }
 
@@ -179,6 +184,17 @@ object Drive {
             con.instanceFollowRedirects = false
         }
         return try { con.inputStream.bufferedReader().use { it.readText() } } finally { con.disconnect() }
+    }
+
+    /** At most one warning a day. */
+    fun warn(c: Context, title: String, text: String) {
+        val now = System.currentTimeMillis()
+        if (now - p(c).getLong("warned", 0) < 86_400_000) return
+        p(c).edit().putLong("warned", now).apply()
+        val nm = c.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("drive", "Uploaded to Google Drive", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.notify(3, Notification.Builder(c, "drive").setSmallIcon(R.drawable.ic_launcher_fg)
+            .setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text)).setAutoCancel(true).build())
     }
 
     fun notifyDone(c: Context, n: Int) {
