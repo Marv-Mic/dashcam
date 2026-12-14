@@ -78,7 +78,7 @@ class SaveService : Service() {
         while (true) {
             val clip = queue.poll() ?: break
             try {
-                copy(clip) { bytes, speed ->
+                val uri = copy(clip) { bytes, speed ->
                     val p = Progress(clip, done, total, bytes, clip.size, speed)
                     current = p
                     listener?.onProgress(p)
@@ -90,6 +90,7 @@ class SaveService : Service() {
                     }
                 }
                 Saved.add(this, clip.name)
+                if (Drive.on(this)) Drive.enqueue(this, uri, clip.name, clip.size)
                 listener?.onSaved(clip)
                 if (deleteAfter && Cam.delete(clip.path)) deleted++
             } catch (e: Exception) {
@@ -104,7 +105,7 @@ class SaveService : Service() {
         stopSelf()
     }
 
-    private fun copy(clip: Clip, progress: (Long, Double) -> Unit) {
+    private fun copy(clip: Clip, progress: (Long, Double) -> Unit): android.net.Uri {
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, clip.name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -145,6 +146,7 @@ class SaveService : Service() {
         } finally {
             if (!ok) contentResolver.delete(uri, null, null)
         }
+        return uri
     }
 }
 

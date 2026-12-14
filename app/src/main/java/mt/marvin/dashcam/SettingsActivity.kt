@@ -1,5 +1,7 @@
 package mt.marvin.dashcam
 
+import mt.marvin.dashcam.Drive.driveUrl
+
 import android.app.Activity
 import android.app.AlertDialog
 import android.os.Bundle
@@ -89,6 +91,44 @@ class SettingsActivity : Activity() {
             Cam.forget(applicationContext); Ui.toast(c, "Forgotten. Open the app in the car to pick the camera again.")
         }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
         col.addView(w)
+
+        // Google Drive
+        intent?.data?.getQueryParameter("u")?.let { u ->
+            if (u.startsWith("https://script.google.com/")) { c.driveUrl = u; Ui.toast(c, "Google Drive connected") }
+        }
+        col.addView(Ui.label(c, "GOOGLE DRIVE"))
+        val dv = card()
+        if (Drive.on(c)) {
+            val n = Drive.waiting(c)
+            dv.addView(Ui.text(c, "Saved clips go to Drive › Mazda 2 › Dashcam", 15f, bold = true))
+            dv.addView(Ui.text(c, "They wait on the phone until you're on Wi-Fi with internet (never mobile data), upload in the background, then leave the phone. You get one notification when they're all in." +
+                if (n > 0) "\n$n waiting to upload." else "", 13f, R.color.muted).apply { setPadding(0, dp(6), 0, 0) })
+            dv.addView(Ui.button(c, "Turn off") { c.driveUrl = ""; recreate() }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+        } else {
+            dv.addView(Ui.text(c, "Send saved clips to Google Drive on Wi-Fi, then remove them from the phone. One-time setup, about 5 minutes on a computer.", 14f))
+            val link = android.widget.EditText(c).apply {
+                hint = "Paste the Drive link (script.google.com/…)"
+                textSize = 14f
+                setTextColor(getColor(R.color.fg)); setHintTextColor(getColor(R.color.muted))
+                background = Ui.round(c, R.color.bg, 16)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+            }
+            dv.addView(link, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+            val r = Ui.row(c)
+            r.addView(Ui.button(c, "How to set up") {
+                startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/Marv-Mic/dashcam/blob/main/script/SETUP.md")))
+            }, Ui.lp(0, WRAP_CONTENT, 1f, dp(10)))
+            r.addView(Ui.button(c, "Connect", primary = true) {
+                val u = link.text.toString().trim()
+                if (!u.startsWith("https://script.google.com/")) { Ui.toast(c, "That isn't a script.google.com link"); return@button }
+                c.driveUrl = u; recreate()
+            }, Ui.lp(0, WRAP_CONTENT, 1f))
+            dv.addView(r, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
+        }
+        col.addView(dv)
+        if (Drive.on(c) && android.os.Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
 
         // Trips
         col.addView(Ui.label(c, "TRIPS ON THIS PHONE"))
