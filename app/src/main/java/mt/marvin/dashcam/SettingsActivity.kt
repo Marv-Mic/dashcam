@@ -68,7 +68,7 @@ class SettingsActivity : Activity() {
         col.addView(Ui.label(c, "DASHCAM WI-FI"))
         val w = card()
         val ssid = p.getString("ssid", null)
-        w.addView(Ui.text(c, if (ssid != null) "Remembered: $ssid" else "Not set up yet. The app looks for a Wi-Fi starting with VIOFO.", 14f, R.color.muted))
+        w.addView(Ui.text(c, if (ssid != null) "Remembered: $ssid" else "Not set up yet. The first time, pick the camera from Android's Wi-Fi list.", 14f, R.color.muted))
         val pass = android.widget.EditText(c).apply {
             setText(p.getString("pass", Cam.DEFAULT_PASS))
             hint = "Wi-Fi password"

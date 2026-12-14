@@ -14,16 +14,42 @@ object Gps {
     /** [every] = keep one point in N seconds (fewer requests; 3 s is plenty for a route line). */
     fun read(path: String, every: Int = 3): List<Point>? {
         val head = range(path, 0, 65535) ?: return null // couldn't reach the camera: try again next time
-        val table = gpsTable(head) ?: return emptyList()
+        val table = gpsTable(head)
+        if (table == null) { Log.add("GPS $path: no gps index in the first ${head.size} bytes (boxes: ${boxes(head)})"); return emptyList() }
         val out = ArrayList<Point>()
+        var logged = false
         for ((i, e) in table.withIndex()) {
             if (i % every != 0 && i != table.size - 1) continue
             val (pos, size) = e
             if (size < 20 || size > 4096) continue
             val rec = range(path, pos, pos + size - 1) ?: continue
-            parse(rec)?.let { out += it }
+            val pt = parse(rec)
+            if (pt != null) out += pt
+            else if (!logged) { logged = true; Log.add("GPS $path: record at $pos ($size bytes) has no fix: ${rec.take(96).joinToString("") { "%02x".format(it) }}") }
         }
+        Log.add("GPS $path: ${table.size} records, ${out.size} positions kept")
         return filter(out)
+    }
+
+    private fun boxes(b: ByteArray): String {
+        val bb = ByteBuffer.wrap(b).order(ByteOrder.BIG_ENDIAN)
+        val names = ArrayList<String>()
+        var off = 0
+        while (off + 8 <= b.size && names.size < 12) {
+            val size = bb.getInt(off).toLong() and 0xffffffffL
+            val type = String(b, off + 4, 4, Charsets.ISO_8859_1)
+            names += "$type:$size"
+            if (type == "moov") {
+                var sub = off + 8
+                while (sub + 8 <= minOf(b.size, (off + size).toInt()) && names.size < 24) {
+                    val ss = bb.getInt(sub); names += "  " + String(b, sub + 4, 4, Charsets.ISO_8859_1) + ":$ss"
+                    if (ss < 8) break; sub += ss
+                }
+            }
+            if (size < 8) break
+            off += size.toInt()
+        }
+        return names.joinToString(" ")
     }
 
     private fun range(path: String, from: Long, to: Long): ByteArray? = try {

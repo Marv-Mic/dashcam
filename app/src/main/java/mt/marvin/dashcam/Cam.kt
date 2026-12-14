@@ -23,12 +23,12 @@ import kotlin.concurrent.withLock
 object Cam {
     const val DEFAULT_HOST = "192.168.1.254"
     const val DEFAULT_PASS = "12345678"
-    const val SSID_PREFIX = "VIOFO"
 
     @Volatile var network: Network? = null
     @Volatile var host: String = DEFAULT_HOST
     @Volatile var model: String = ""
     private var callback: ConnectivityManager.NetworkCallback? = null
+    private var watcher: ConnectivityManager.NetworkCallback? = null
 
     /** The camera serves one request at a time and drops overlapping ones, so every request queues here. */
     val lock = ReentrantLock(true)
@@ -63,8 +63,10 @@ object Cam {
         val p = prefs(c)
         val ssid = p.getString("ssid", null)
         val pass = p.getString("pass", DEFAULT_PASS) ?: DEFAULT_PASS
+        // Known camera: ask for exactly that Wi-Fi (Android joins it without asking after the first time).
+        // First time: Android shows the nearby Wi-Fi list and you pick the camera once.
         val spec = WifiNetworkSpecifier.Builder().apply {
-            if (ssid != null) setSsid(ssid) else setSsidPattern(PatternMatcher(SSID_PREFIX, PatternMatcher.PATTERN_PREFIX))
+            if (ssid != null) setSsid(ssid) else setSsidPattern(PatternMatcher("", PatternMatcher.PATTERN_PREFIX))
             if (pass.isNotEmpty()) setWpa2Passphrase(pass)
         }.build()
         val req = NetworkRequest.Builder()
@@ -72,43 +74,74 @@ object Cam {
             .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .setNetworkSpecifier(spec)
             .build()
-        Log.add("Requesting Wi-Fi " + (ssid ?: "$SSID_PREFIX*"))
-        l.onStatus(if (ssid == null) "Pick your dashcam's Wi-Fi…" else "Joining the dashcam's Wi-Fi…")
-        val cb = object : ConnectivityManager.NetworkCallback() {
-            var done = false
-            override fun onAvailable(n: Network) {
-                if (done) return
-                done = true
-                Thread {
-                    l.onStatus("Talking to the camera…")
-                    val h = gateway(cm.getLinkProperties(n))
-                    var fw: String? = null
-                    var useHost = h
-                    for (i in 0 until 6) { // the camera's web server can take a few seconds after Wi-Fi joins
-                        fw = probe(n, h)
-                        if (fw == null && h != DEFAULT_HOST) { fw = probe(n, DEFAULT_HOST); if (fw != null) useHost = DEFAULT_HOST }
-                        if (fw != null) break
-                        Thread.sleep(1000)
+        Log.add("Requesting Wi-Fi " + (ssid ?: "(pick from list)"))
+        l.onStatus(if (ssid == null) "Pick your dashcam's Wi-Fi from the list…" else "Joining $ssid…")
+
+        val lock = Object()
+        var done = false
+
+        // Try a Wi-Fi network; the first one that turns out to be the camera wins.
+        fun tryNetwork(n: Network, fromRequest: Boolean, attempts: Int) {
+            Thread {
+                for (i in 0 until attempts) { // the camera's web server can take a few seconds after Wi-Fi joins
+                    synchronized(lock) { if (done) return@Thread }
+                    var h = gateway(cm.getLinkProperties(n))
+                    var fw = probe(n, h)
+                    if (fw == null && h != DEFAULT_HOST) { h = DEFAULT_HOST; fw = probe(n, h) }
+                    if (fw != null) {
+                        synchronized(lock) { if (done) return@Thread; done = true }
+                        watcher?.let { try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {} }
+                        watcher = null
+                        if (!fromRequest) { callback?.let { try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {} }; callback = null }
+                        use(c, n, h, fw)
+                        rememberSsid(c)
+                        l.onConnected()
+                        return@Thread
                     }
-                    val found = fw
-                    if (found == null) { l.onFailed("Joined the Wi-Fi but the camera didn't answer. Try again."); return@Thread }
-                    use(c, n, useHost, found)
-                    rememberSsid(c)
-                    l.onConnected()
-                }.start()
+                    Thread.sleep(700)
+                }
+                if (fromRequest) l.onStatus("Joined the Wi-Fi but the camera isn't answering yet…")
+            }.start()
+        }
+
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(n: Network) {
+                Log.add("Wi-Fi request: joined")
+                l.onStatus("Talking to the camera…")
+                tryNetwork(n, true, 15)
             }
             override fun onUnavailable() {
                 Log.add("Wi-Fi request: unavailable")
                 callback = null
-                l.onFailed(if (ssid == null) "Couldn't find the dashcam's Wi-Fi. Is the car on and the camera's Wi-Fi switched on?"
-                           else "Couldn't reach $ssid. Is the car on and the camera's Wi-Fi switched on?")
+                synchronized(lock) { if (done) return }
+                l.onFailed(if (ssid == null) "Couldn't find the dashcam's Wi-Fi. Is the camera's Wi-Fi on? Tap to try again."
+                           else "Couldn't join $ssid. Is the camera's Wi-Fi on? Tap to try again.")
             }
             override fun onLost(n: Network) {
-                if (n == network) { network = null; l.onFailed("Lost the dashcam's Wi-Fi.") }
+                if (n == network) { network = null; l.onFailed("Lost the dashcam's Wi-Fi. Tap to reconnect.") }
             }
         }
         callback = cb
-        cm.requestNetwork(req, cb, 30000)
+        cm.requestNetwork(req, cb, 120000)
+
+        // Also notice if you join the camera from the Wi-Fi settings while we wait.
+        val w = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(n: Network) { tryNetwork(n, false, 3) }
+        }
+        watcher = w
+        try {
+            cm.registerNetworkCallback(NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build(), w)
+        } catch (_: Exception) {}
+
+        // Gentle hint if it's taking a while.
+        Thread {
+            Thread.sleep(25000)
+            synchronized(lock) { if (done || callback == null) return@Thread }
+            l.onStatus("Still looking… Is the camera's Wi-Fi on? (Wi-Fi button on the camera, or wait ~30 s after starting the car)")
+        }.start()
     }
 
     private fun use(c: Context, n: Network, h: String, fw: String) {
@@ -125,6 +158,7 @@ object Cam {
             val r = cmd(3029)
             val ssid = tag(r, "SSID")
             val pass = tag(r, "PASSPHRASE") ?: tag(r, "PASSWORD")
+            Log.add("Camera Wi-Fi name: ${ssid ?: "unknown"}")
             if (ssid.isNullOrBlank()) return
             val e = prefs(c).edit().putString("ssid", ssid)
             if (!pass.isNullOrBlank()) e.putString("pass", pass)
@@ -142,7 +176,9 @@ object Cam {
     fun release(c: Context) {
         val cm = c.getSystemService(ConnectivityManager::class.java)
         callback?.let { try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {} }
+        watcher?.let { try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {} }
         callback = null
+        watcher = null
         network = null
         cm.bindProcessToNetwork(null)
     }
@@ -232,8 +268,16 @@ object Cam {
         val con = open("$path?custom=1&cmd=4001", 8000)
         try {
             if (con.responseCode != 200) { Log.add("Thumb $path -> ${con.responseCode}"); return null }
-            val bytes = con.inputStream.use { it.readBytes() }
-            if (bytes.size > 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()) bytes else null
+            val head = ByteArray(16)
+            val bytes = con.inputStream.use { input ->
+                val n = input.read(head)
+                if (n < 2 || head[0] != 0xFF.toByte() || head[1] != 0xD8.toByte()) {
+                    Log.add("Thumb $path: not a picture (${con.contentType}, ${con.contentLengthLong} bytes, starts ${head.take(maxOf(n, 0)).joinToString(" ") { "%02x".format(it) }})")
+                    return null
+                }
+                head.copyOf(n) + input.readBytes()
+            }
+            bytes
         } finally { con.disconnect() }
     }
 
