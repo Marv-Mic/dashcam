@@ -11,9 +11,15 @@ import org.json.JSONObject
 
 /** Map of every logged drive. The map itself needs internet (mobile data is fine, even next to the camera). */
 class TripsActivity : Activity() {
+    private var google: GoogleTrips? = null
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
+        if (GoogleTrips.usable(this)) {
+            try { google = GoogleTrips(this).also { it.create(saved) }; return }
+            catch (e: Throwable) { Log.add("Google map failed, using the free map: $e"); google = null }
+        }
         val web = WebView(this)
         web.settings.javaScriptEnabled = true
         web.setBackgroundColor(getColor(R.color.bg))
@@ -25,6 +31,13 @@ class TripsActivity : Activity() {
         val html = assets.open("trips.html").bufferedReader().use { it.readText() }
         web.loadDataWithBaseURL("https://marv-mic.github.io/dashcam/", html, "text/html", "utf-8", null)
     }
+
+    override fun onStart() { super.onStart(); google?.map?.onStart() }
+    override fun onResume() { super.onResume(); google?.map?.onResume() }
+    override fun onPause() { google?.map?.onPause(); super.onPause() }
+    override fun onStop() { google?.map?.onStop(); super.onStop() }
+    override fun onDestroy() { google?.map?.onDestroy(); super.onDestroy() }
+    override fun onLowMemory() { super.onLowMemory(); google?.map?.onLowMemory() }
 
     private fun hex(id: Int) = String.format("#%06X", getColor(id) and 0xFFFFFF)
 

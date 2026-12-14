@@ -35,6 +35,8 @@ jobs:
         if: env.HAS_KEY == 'true'
         env:
           KS_PASS: ${{ secrets.KS_PASS }}
+          # Google Maps key, locked to this app's package and signing key in Google Cloud. Optional: without it the free map is used.
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: gradle assembleRelease --no-daemon --stacktrace
       - name: Publish as the "dashcam-latest" release
         if: env.HAS_KEY == 'true'

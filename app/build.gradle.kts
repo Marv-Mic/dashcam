@@ -13,6 +13,8 @@ android {
         targetSdk = 34
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+        // Comes from the MAPS_API_KEY repository secret at build time; never stored in the code.
+        manifestPlaceholders["mapsKey"] = System.getenv("MAPS_API_KEY") ?: ""
     }
 
     signingConfigs {
@@ -52,4 +54,6 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.4.1")
     // Live view from the camera (RTSP).
     implementation("androidx.media3:media3-exoplayer-rtsp:1.4.1")
+    // Google map for Trips (only used when a Maps key was built in).
+    implementation("com.google.android.gms:play-services-maps:19.0.0")
 }
