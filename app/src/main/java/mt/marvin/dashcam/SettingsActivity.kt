@@ -92,24 +92,11 @@ class SettingsActivity : Activity() {
 
         // Trips
         col.addView(Ui.label(c, "TRIPS ON THIS PHONE"))
-        val t = card()
-        val bk = Trips.backedUpTo(c)
-        t.addView(Ui.text(c, "%.1f MB of trip log (GPS points only, no video).".format(Trips.sizeBytes(c) / 1048576.0), 15f))
-        t.addView(Ui.text(c, "Back up to send everything to Google Drive or Gmail. After a backup, trips older than 3 months are removed from the phone." +
-            (if (bk > 0) "\nLast backup: " + java.time.Instant.ofEpochSecond(bk).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")) else ""),
-            13f, R.color.muted).apply { setPadding(0, dp(6), 0, 0) })
-        t.addView(Ui.button(c, "Back up trips") {
-            Thread {
-                val uri = try { Trips.backup(applicationContext) } catch (e: Exception) { Log.add("Trip backup failed: $e"); null }
-                runOnUiThread {
-                    if (uri == null) Ui.toast(c, "No trips to back up yet")
-                    else startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND)
-                        .setType("application/gpx+xml").putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION), "Save trips to…"))
-                }
-            }.start()
-        }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
-        col.addView(t)
+        val tc = card()
+        val mb = Trips.sizeBytes(c) / 1048576.0
+        tc.addView(Ui.text(c, "%.1f MB of trip log (GPS points only, no video).".format(mb), 15f))
+        tc.addView(Ui.text(c, "About 10 MB a year. Everything stays on the phone; the home screen warns you if it ever passes 1 GB.", 13f, R.color.muted).apply { setPadding(0, dp(6), 0, 0) })
+        col.addView(tc)
 
         // App
         col.addView(Ui.label(c, "APP"))
