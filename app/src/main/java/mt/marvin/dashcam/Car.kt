@@ -60,6 +60,10 @@ object Car {
     var Context.tyrePerKm: Double
         get() = p(this).getFloat("tyre", 0.02f).toDouble()
         set(v) = p(this).edit().putFloat("tyre", v.toFloat()).apply()
+    /** Pump price per litre. Malta's price is set nationally, so litres can be worked out from the euros paid. */
+    var Context.pumpPrice: Double
+        get() = p(this).getFloat("pump", DEFAULT_EUR_PER_L.toFloat()).toDouble()
+        set(v) = p(this).edit().putFloat("pump", v.toFloat()).apply()
     var Context.servicePerKm: Double
         get() = p(this).getFloat("service", 0.03f).toDouble()
         set(v) = p(this).edit().putFloat("service", v.toFloat()).apply()
