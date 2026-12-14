@@ -65,6 +65,15 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         }
         val title = Ui.row(c).apply { gravity = Gravity.CENTER_VERTICAL }
         title.addView(Ui.text(c, "Dashcam", 26f, bold = true), Ui.lp(0, WRAP_CONTENT, 1f))
+        title.addView(Ui.text(c, "Live", 14f, bold = true).apply {
+            gravity = Gravity.CENTER
+            background = Ui.round(c, R.color.card, 20)
+            setPadding(dp(16), 0, dp(16), 0)
+            setOnClickListener {
+                if (Cam.connected) startActivity(Intent(c, LiveActivity::class.java))
+                else Ui.toast(c, "Connect to the dashcam first")
+            }
+        }, Ui.lp(WRAP_CONTENT, dp(40), end = dp(8)))
         title.addView(Ui.text(c, "Trips", 14f, bold = true).apply {
             gravity = Gravity.CENTER
             background = Ui.round(c, R.color.card, 20)
