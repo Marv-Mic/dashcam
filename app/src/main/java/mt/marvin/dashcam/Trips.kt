@@ -70,7 +70,7 @@ object Trips {
                     while (SaveService.running || Thumbs.paused) Thread.sleep(1000) // saving and playing come first
                     progress = "Logging trips ${i + 1} of ${todo.size}"
                     onChange?.invoke()
-                    val pts = Gps.read(clip.path) ?: continue
+                    val pts = try { Gps.read(clip.path) } catch (e: Exception) { Log.add("GPS failed: $e"); null } ?: continue
                     if (pts.isNotEmpty()) append(c, pts)
                     s.edit().putString(clip.name, if (pts.isEmpty()) "" else "${pts.first().epoch}-${pts.last().epoch}").apply()
                 }

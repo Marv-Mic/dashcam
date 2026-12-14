@@ -188,7 +188,14 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         if (connecting) return
         connecting = true
         setStatus(R.color.muted, "Looking for the dashcam…", "")
-        thread { Cam.connect(applicationContext, this) }
+        thread {
+            try { Cam.connect(applicationContext, this) }
+            catch (e: Exception) { Log.add("Connect crashed: $e"); onFailed("Couldn't start connecting: ${e.message}. Tap to retry.") }
+        }
+    }
+
+    override fun onNeedWifiPanel() = runOnUiThread {
+        try { startActivity(Intent(android.provider.Settings.Panel.ACTION_WIFI)) } catch (_: Exception) {}
     }
 
     override fun onStatus(text: String) = runOnUiThread { setStatus(R.color.muted, text, "") }
