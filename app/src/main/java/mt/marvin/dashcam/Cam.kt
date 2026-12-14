@@ -7,7 +7,6 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.wifi.WifiNetworkSpecifier
-import android.os.PatternMatcher
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -41,6 +40,7 @@ object Cam {
         fun onStatus(text: String)
         fun onConnected()
         fun onFailed(text: String)
+        fun onNeedWifiPanel() {}
     }
 
     /** Find the camera: first a Wi-Fi the phone is already on, otherwise ask Android to join it. */
@@ -63,19 +63,9 @@ object Cam {
         val p = prefs(c)
         val ssid = p.getString("ssid", null)
         val pass = p.getString("pass", DEFAULT_PASS) ?: DEFAULT_PASS
-        // Known camera: ask for exactly that Wi-Fi (Android joins it without asking after the first time).
-        // First time: Android shows the nearby Wi-Fi list and you pick the camera once.
-        val spec = WifiNetworkSpecifier.Builder().apply {
-            if (ssid != null) setSsid(ssid) else setSsidPattern(PatternMatcher("", PatternMatcher.PATTERN_PREFIX))
-            if (pass.isNotEmpty()) setWpa2Passphrase(pass)
-        }.build()
-        val req = NetworkRequest.Builder()
-            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
-            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .setNetworkSpecifier(spec)
-            .build()
-        Log.add("Requesting Wi-Fi " + (ssid ?: "(pick from list)"))
-        l.onStatus(if (ssid == null) "Pick your dashcam's Wi-Fi from the list…" else "Joining $ssid…")
+        // Known camera: ask Android for exactly that Wi-Fi (it joins without asking after the first time).
+        // First time we don't know its name yet: you join it once from the Wi-Fi panel and the app
+        // learns the name from the camera. (Android refuses a request that matches every network.)
 
         val lock = Object()
         var done = false
@@ -122,8 +112,27 @@ object Cam {
                 if (n == network) { network = null; l.onFailed("Lost the dashcam's Wi-Fi. Tap to reconnect.") }
             }
         }
-        callback = cb
-        cm.requestNetwork(req, cb, 120000)
+        if (ssid != null) {
+            Log.add("Requesting Wi-Fi $ssid")
+            l.onStatus("Joining $ssid…")
+            try {
+                val spec = WifiNetworkSpecifier.Builder().setSsid(ssid).apply { if (pass.isNotEmpty()) setWpa2Passphrase(pass) }.build()
+                val req = NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .setNetworkSpecifier(spec)
+                    .build()
+                callback = cb
+                cm.requestNetwork(req, cb, 120000)
+            } catch (e: Exception) {
+                Log.add("Wi-Fi request refused: ${e.message}")
+                callback = null
+            }
+        } else {
+            Log.add("First time: waiting for you to join the camera's Wi-Fi")
+            l.onStatus("Join your dashcam's Wi-Fi (password 12345678). The app picks it up straight away.")
+            l.onNeedWifiPanel()
+        }
 
         // Also notice if you join the camera from the Wi-Fi settings while we wait.
         val w = object : ConnectivityManager.NetworkCallback() {
@@ -140,7 +149,7 @@ object Cam {
         // Gentle hint if it's taking a while.
         Thread {
             Thread.sleep(25000)
-            synchronized(lock) { if (done || callback == null) return@Thread }
+            synchronized(lock) { if (done) return@Thread }
             l.onStatus("Still looking… Is the camera's Wi-Fi on? (Wi-Fi button on the camera, or wait ~30 s after starting the car)")
         }.start()
     }

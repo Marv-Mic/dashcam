@@ -38,7 +38,7 @@ object Thumbs {
             val (clip, view) = wanted.take()
             if (view.tag != clip.name) continue // scrolled away
             while (paused) Thread.sleep(300)
-            val bmp = mem.get(clip.name) ?: load(clip) ?: continue
+            val bmp = try { mem.get(clip.name) ?: load(clip) } catch (e: Throwable) { Log.add("Thumb failed: $e"); null } ?: continue
             mem.put(clip.name, bmp)
             main.post { if (view.tag == clip.name) view.setImageBitmap(bmp) }
         }
