@@ -85,7 +85,17 @@ class LiveActivity : Activity() {
         }
     }
 
+    // Tried in order until one shows a picture: plain RTP over UDP first (what this camera's LIVE555
+    // server is used to), then RTP inside the RTSP connection (TCP).
+    private var attempt = 0
+    private val modes = listOf("UDP", "TCP")
+
     private fun start() {
+        attempt = 0
+        startMode()
+    }
+
+    private fun startMode() {
         thread {
             // Ask the camera for its stream address; fall back to the usual Novatek one.
             val reply = try { Cam.cmd(2019) } catch (_: Exception) { "" }
@@ -99,14 +109,24 @@ class LiveActivity : Activity() {
                 view.player = p
                 p.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(state: Int) {
-                        if (state == Player.STATE_READY) msg.text = "Live from the camera. Recording carries on as normal."
+                        if (state == Player.STATE_READY) {
+                            Log.add("Live playing over ${modes[attempt]}")
+                            msg.text = "Live from the camera. Recording carries on as normal."
+                        }
                     }
                     override fun onPlayerError(e: PlaybackException) {
-                        Log.add("Live failed: ${e.errorCodeName} ${e.message}")
-                        msg.text = "The live picture didn't start. Run the test in Settings and send me the report."
+                        var cause: Throwable? = e.cause; val chain = StringBuilder()
+                        while (cause != null && chain.length < 600) { chain.append(" <- ").append(cause.javaClass.simpleName).append(": ").append(cause.message); cause = cause.cause }
+                        Log.add("Live failed over ${modes[attempt]}: ${e.errorCodeName}$chain")
+                        if (attempt + 1 < modes.size) {
+                            attempt++
+                            msg.text = "Trying another way…"
+                            startMode()
+                        } else msg.text = "The live picture didn't start. Run the test in Settings and send me the report."
                     }
                 })
-                p.setMediaSource(RtspMediaSource.Factory().setForceUseRtpTcp(true).setTimeoutMs(8000)
+                Log.add("Live: trying ${modes[attempt]}")
+                p.setMediaSource(RtspMediaSource.Factory().setForceUseRtpTcp(modes[attempt] == "TCP").setTimeoutMs(6000)
                     .createMediaSource(MediaItem.fromUri(Uri.parse(url))))
                 p.prepare()
                 p.playWhenReady = true
