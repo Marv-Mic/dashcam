@@ -20,7 +20,7 @@ object Trips {
     var onChange: (() -> Unit)? = null
 
     private fun file(c: Context) = File(c.filesDir, "trips.csv")
-    private fun seen(c: Context) = c.getSharedPreferences("gps_seen", Context.MODE_PRIVATE)
+    private fun seen(c: Context) = c.getSharedPreferences("gps_seen2", Context.MODE_PRIVATE)
 
     /** Points for one clip, if logged. */
     fun forClip(c: Context, clip: Clip): List<Gps.Point> {
@@ -71,7 +71,7 @@ object Trips {
                     progress = "Logging trips ${i + 1} of ${todo.size}"
                     onChange?.invoke()
                     val pts = try { Gps.read(clip.path) } catch (e: Exception) { Log.add("GPS failed: $e"); null } ?: continue
-                    if (pts.isNotEmpty()) append(c, pts)
+                    if (pts.isNotEmpty()) { append(c, pts); Park.update(c, pts.last()) }
                     s.edit().putString(clip.name, if (pts.isEmpty()) "" else "${pts.first().epoch}-${pts.last().epoch}").apply()
                 }
             } finally {

@@ -41,6 +41,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
     private lateinit var statusText: TextView
     private lateinit var statusRight: TextView
     private lateinit var tripLine: TextView
+    private lateinit var parkLine: TextView
     private lateinit var chips: List<TextView>
     private lateinit var list: ListView
     private lateinit var empty: TextView
@@ -100,6 +101,12 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         statusRight = Ui.text(c, "", 13f, R.color.muted)
         status.addView(statusRight)
         top.addView(status, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+        parkLine = Ui.text(c, "", 13f, R.color.accent, bold = true).apply {
+            setPadding(dp(4), dp(8), 0, 0)
+            visibility = View.GONE
+            setOnClickListener { Park.directions(c) }
+        }
+        top.addView(parkLine)
         tripLine = Ui.text(c, "", 12f, R.color.muted).apply { setPadding(dp(4), dp(6), 0, 0); visibility = View.GONE }
         top.addView(tripLine)
 
@@ -166,6 +173,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
             tripLine.visibility = if (Trips.progress.isEmpty()) View.GONE else View.VISIBLE
         } }
         Trips.onChange?.invoke()
+        showPark()
         SaveService.listener = this
         SaveService.current?.let { onProgress(it) }
         Thumbs.paused = false
@@ -209,6 +217,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
     override fun onFailed(text: String) {
         connecting = false
         runOnUiThread {
+            showPark()
             setStatus(R.color.lock, text, "Retry")
             render()
         }
@@ -221,11 +230,23 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         statusRight.setTextColor(getColor(if (right == "Retry") R.color.accent else R.color.muted))
     }
 
+    private fun showPark() {
+        val spot = Park.get(this)
+        parkLine.visibility = if (spot == null || Cam.connected) View.GONE else View.VISIBLE
+        if (spot != null) {
+            val t = java.time.Instant.ofEpochSecond(spot.epoch).atZone(java.time.ZoneId.systemDefault())
+            val day = dayName(t.toLocalDate())
+            parkLine.text = "🅿  Car parked ${if (day == "Today") "at" else day + ","} ${t.format(DateTimeFormatter.ofPattern("HH:mm"))} · Walk there"
+        }
+    }
+
     private fun refresh() = thread {
+        Park.fromCamera(applicationContext)
         val clips = try { Cam.list() } catch (_: Exception) { null }
         val free = Cam.freeBytes()
         runOnUiThread {
             if (clips == null) { setStatus(R.color.lock, "Couldn't read the clips. Tap to retry.", "Retry"); return@runOnUiThread }
+            showPark()
             captures = Capture.group(clips)
             Trips.sync(applicationContext, clips)
             if (filter == Filter.LOCKED && captures.none { it.locked }) filter = Filter.ALL
