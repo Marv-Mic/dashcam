@@ -38,6 +38,10 @@ class Clip(
 class Capture(val time: LocalDateTime) {
     val files = java.util.TreeMap<Char, Clip>(compareBy<Char> { "FRTI".indexOf(it).let { i -> if (i < 0) 9 else i } })
     val locked get() = files.values.any { it.locked }
+    /** A parking "impact" right before you drove off: almost always you closing the door. */
+    var doorSlam = false
+    /** Locked clips worth looking at: everything locked except likely door slams. */
+    val important get() = locked && !doorSlam
     val parking get() = files.values.any { it.parking }
     val size get() = files.values.sumOf { it.size }
     val key get() = files.values.first().name.substringBeforeLast('_')
@@ -54,6 +58,15 @@ class Capture(val time: LocalDateTime) {
                         kotlin.math.abs(java.time.Duration.between(cap.time, c.time).seconds) <= 1
                 }
                 (hit ?: Capture(c.time).also { out += it }).files[c.lens] = c
+            }
+            // Door slams: a locked parking clip followed within 3 minutes by normal driving footage.
+            val driving = out.filter { !it.parking }.map { it.time }
+            for (cap in out) {
+                if (!cap.parking || !cap.locked) continue
+                cap.doorSlam = driving.any { d ->
+                    val gap = java.time.Duration.between(cap.time, d).seconds
+                    gap in 0..180
+                }
             }
             return out
         }
