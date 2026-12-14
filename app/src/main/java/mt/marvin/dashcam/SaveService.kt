@@ -63,7 +63,7 @@ class SaveService : Service() {
     private fun note(text: String, max: Int, now: Int): Notification =
         Notification.Builder(this, "save")
             .setSmallIcon(R.drawable.ic_launcher_fg)
-            .setContentTitle("Dashcam")
+            .setContentTitle(Car.NAME)
             .setContentText(text)
             .setOngoing(true)
             .apply { if (max > 0) setProgress(max, now, false) }

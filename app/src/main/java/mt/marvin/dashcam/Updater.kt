@@ -75,7 +75,7 @@ class UpdateReceiver : BroadcastReceiver() {
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 try { c.startActivity(confirm) } catch (_: Exception) {}
             }
-            PackageInstaller.STATUS_SUCCESS -> Ui.toast(c, "Dashcam app updated")
+            PackageInstaller.STATUS_SUCCESS -> Ui.toast(c, "Mazda 2 app updated")
             else -> Ui.toast(c, "Update failed: " + (i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "unknown"))
         }
     }
