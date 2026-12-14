@@ -88,12 +88,13 @@ object Cam {
                     var h = gateway(cm.getLinkProperties(n))
                     var fw = probe(n, h)
                     if (fw == null && h != DEFAULT_HOST) { h = DEFAULT_HOST; fw = probe(n, h) }
-                    if (fw != null) {
+                    val found = fw
+                    if (found != null) {
                         synchronized(lock) { if (done) return@Thread; done = true }
                         watcher?.let { try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {} }
                         watcher = null
                         if (!fromRequest) { callback?.let { try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {} }; callback = null }
-                        use(c, n, h, fw)
+                        use(c, n, h, found)
                         rememberSsid(c)
                         l.onConnected()
                         return@Thread
