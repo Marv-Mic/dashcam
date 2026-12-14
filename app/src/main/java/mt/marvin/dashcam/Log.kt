@@ -69,13 +69,74 @@ object Log {
         val values = try { Cam.status() } catch (_: Exception) { emptyMap() }
         val unknown = values.keys.filter { it !in known && it !in Settings.NOT_SETTINGS }.sorted()
         r.append("In the app: ${values.keys.count { it in known }}. Not mapped yet: ${unknown.joinToString(" ") { "$it=${values[it]}" }}\n")
-        // Read-only queries only. 3002 = list of supported commands, 3031 = the camera's own menu with option names.
-        for (id in listOf(3002, 3031, 3012, 3014, 8260, 3024, 3017, 9344, 9345, 8058, 2019, 3029)) {
-            val body = try { Cam.cmd(id) } catch (e: Exception) { "failed: ${e.message}" }
-            val clean = body.replace(Regex("\\s+"), " ")
-                .replace(Regex("(?i)<(PASSPHRASE|PASSWORD)>[^<]*<"), "<$1>(hidden)<")
-            r.append("\n[$id] ").append(clean.take(20000)).append('\n')
+        fun section(title: String, max: Int = 6000, f: () -> String) {
+            val body = try { f() } catch (e: Exception) { "failed: ${e.javaClass.simpleName} ${e.message}" }
+            r.append("\n[$title] ").append(hide(body.replace(Regex("[ \\t\\r\\n]+"), " ")).take(max)).append('\n')
         }
+        // Read-only queries only (never format/reset/delete/reboot). 3002 = supported commands, 3031 = the camera's own menu.
+        for ((id, max) in listOf(3002 to 20000, 3031 to 40000, 3012 to 2000, 3014 to 8000, 8260 to 2000, 3024 to 2000,
+                3017 to 2000, 9326 to 2000, 9344 to 2000, 9345 to 2000, 9346 to 2000, 8058 to 4000, 2016 to 2000,
+                2019 to 2000, 3016 to 2000, 3019 to 2000, 8228 to 2000, 8252 to 2000, 9228 to 2000, 9350 to 4000, 3029 to 2000)) {
+            section("cmd $id", max) { Cam.cmd(id) }
+        }
+
+        // Files: every folder the camera serves, and a summary of what's in them.
+        for (dir in listOf("/", "/DCIM", "/DCIM/Movie", "/DCIM/Movie/Parking", "/DCIM/Movie/RO", "/DCIM/Photo", "/DCIM/Movie/Thumb")) {
+            section("folder $dir", 1500) {
+                val html = Cam.get(dir, 30000)
+                val links = Regex("<a href=\"([^\"]+)\"").findAll(html).map { it.groupValues[1] }.toList()
+                "${links.size} entries: " + links.take(12).joinToString(" ") + if (links.size > 12) " …" else ""
+            }
+        }
+        section("file list summary", 4000) {
+            val xml = Cam.get("/?custom=1&cmd=3015&par=1", 30000)
+            val files = Regex("<File>(.*?)</File>", RegexOption.DOT_MATCHES_ALL).findAll(xml).map { it.groupValues[1] }.toList()
+            val byFolder = files.groupBy { (Cam.tag(it, "FPATH") ?: "").substringBeforeLast('\\') }
+            val attrs = files.groupingBy { Cam.tag(it, "ATTR") }.eachCount()
+            val ext = files.groupingBy { (Cam.tag(it, "NAME") ?: "").substringAfterLast('.') }.eachCount()
+            "${files.size} files. Folders: " + byFolder.entries.joinToString("; ") { (k, v) ->
+                "$k=${v.size} (${v.sumOf { f -> Cam.tag(f, "SIZE")?.toLongOrNull() ?: 0 } shr 20} MB)" } +
+                ". ATTR: $attrs. Types: $ext. Oldest: ${files.lastOrNull()?.let { Cam.tag(it, "NAME") }}, newest: ${files.firstOrNull()?.let { Cam.tag(it, "NAME") }}" +
+                ". Example entry: " + (files.firstOrNull() ?: "")
+        }
+
+        // One finished clip per lens: what's inside the file.
+        val finished = clips.sortedBy { it.time }.dropLast(2)
+        for (lens in listOf('F', 'R')) {
+            val c = finished.lastOrNull { it.lens == lens } ?: continue
+            section("clip ${c.name} video") { Frame.meta(c) }
+            section("clip ${c.name} boxes", 3000) {
+                val head = Gps.range(c.path, 0, 65535) ?: return@section "no data"
+                Gps.boxes(head) + if (lens == 'F') " | gps records: ${Gps.gpsTable(head)?.size}" else ""
+            }
+        }
+        finished.lastOrNull { it.lens == 'F' }?.let { c ->
+            section("clip ${c.name} first GPS record (hex)", 3000) {
+                val head = Gps.range(c.path, 0, 65535) ?: return@section "no data"
+                val t = Gps.gpsTable(head)?.firstOrNull() ?: return@section "no gps index"
+                (Gps.range(c.path, t.first, t.first + t.second - 1) ?: ByteArray(0)).joinToString("") { "%02x".format(it) }
+            }
+        }
+
+        // Live stream: what the RTSP server says it sends.
+        section("live stream", 4000) {
+            val reply = Cam.cmd(2019)
+            val url = Regex("rtsp://[^<\\s\"]+").find(reply)?.value?.replace(Regex("rtsp://[^/:]+"), "rtsp://${Cam.host}")
+                ?: "rtsp://${Cam.host}/xxx.mov"
+            val sock = Cam.network!!.socketFactory.createSocket(Cam.host, 554)
+            sock.soTimeout = 4000
+            sock.use {
+                it.getOutputStream().write("DESCRIBE $url RTSP/1.0\r\nCSeq: 2\r\nAccept: application/sdp\r\n\r\n".toByteArray())
+                val buf = ByteArray(8192); val n = it.getInputStream().read(buf)
+                "$url -> " + String(buf, 0, maxOf(n, 0))
+            }
+        }
+        section("mjpeg port 8192", 300) {
+            val s2 = Cam.network!!.socketFactory.createSocket()
+            s2.connect(java.net.InetSocketAddress(Cam.host, 8192), 2000)
+            s2.close(); "open"
+        }
+
         step("Settings") {
             val s = Cam.status()
             val known = Settings.groups.flatMap { it.items }.map { it.cmd }.toSet()
@@ -84,6 +145,8 @@ object Log {
         }
         return r.toString()
     }
+
+    private fun hide(s: String) = s.replace(Regex("(?i)<(PASSPHRASE|PASSWORD|PASSWD|PWD)>[^<]*<"), "<$1>(hidden)<")
 
     fun share(c: Context, test: String) {
         val body = "Dashcam app test report (build ${Updater.current(c)})\n\n$test\n\nRecent camera log:\n${text()}"

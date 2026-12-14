@@ -52,6 +52,32 @@ object Frame {
         override fun close() {}
     }
 
+    /** Everything Android can tell about a clip from its header (for the test report). */
+    fun meta(clip: Clip): String {
+        val src = RangeSource(clip.path, clip.size)
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(src)
+            val keys = mapOf(
+                "duration ms" to MediaMetadataRetriever.METADATA_KEY_DURATION,
+                "width" to MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH,
+                "height" to MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT,
+                "bitrate" to MediaMetadataRetriever.METADATA_KEY_BITRATE,
+                "mime" to MediaMetadataRetriever.METADATA_KEY_MIMETYPE,
+                "frames" to MediaMetadataRetriever.METADATA_KEY_VIDEO_FRAME_COUNT,
+                "fps" to MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE,
+                "date" to MediaMetadataRetriever.METADATA_KEY_DATE,
+                "location" to MediaMetadataRetriever.METADATA_KEY_LOCATION,
+                "has audio" to MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO,
+                "rotation" to MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION,
+                "color" to MediaMetadataRetriever.METADATA_KEY_COLOR_STANDARD,
+                "hdr transfer" to MediaMetadataRetriever.METADATA_KEY_COLOR_TRANSFER,
+                "tracks" to MediaMetadataRetriever.METADATA_KEY_NUM_TRACKS,
+            )
+            keys.entries.joinToString(", ") { (k, v) -> "$k=${r.extractMetadata(v)}" } + " (read ${src.fetched shr 10} KB)"
+        } catch (e: Exception) { "failed: ${e.message}" } finally { try { r.release() } catch (_: Exception) {} }
+    }
+
     fun grab(clip: Clip): Bitmap? {
         val src = RangeSource(clip.path, clip.size)
         val r = MediaMetadataRetriever()
