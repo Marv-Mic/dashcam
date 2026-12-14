@@ -33,9 +33,11 @@ const D = JSON.parse(Android.data());
 for (const [k,v] of Object.entries(D.colors)) document.documentElement.style.setProperty('--'+k, v);
 const dark = D.dark;
 const map = L.map('map', { zoomControl:false, attributionControl:true });
-// OpenStreetMap's own tiles (no key). In dark mode they're colour-inverted to match the app.
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-  { maxZoom:19, attribution:'© OpenStreetMap', className: dark ? 'darktiles' : '' }).addTo(map);
+// Esri's plain grey "canvas" map (no key): roads and place names only, no shops or business icons.
+const esri = n => 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/' + n + '/MapServer/tile/{z}/{y}/{x}';
+const shade = dark ? 'Dark' : 'Light';
+L.tileLayer(esri('World_' + shade + '_Gray_Base'), { maxZoom:19, maxNativeZoom:16, attribution:'© Esri, OpenStreetMap' }).addTo(map);
+L.tileLayer(esri('World_' + shade + '_Gray_Reference'), { maxZoom:19, maxNativeZoom:16 }).addTo(map);
 const ranges = [['Week',7],['Month',31],['Year',366],['All',1e9]];
 let range = 2, lines = [], sel = -1;
 const now = Date.now()/1000;
