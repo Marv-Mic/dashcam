@@ -33,6 +33,7 @@ object Settings {
             Setting(8206, "Time-lapse while driving", listOf(0 to "Off", 1 to "Time lapse 1 fps", 2 to "Time lapse 2 fps", 3 to "Time lapse 3 fps", 4 to "Time lapse 5 fps", 5 to "Time lapse 10 fps")),
             Setting(8215, "Light flicker frequency", listOf(0 to "50Hz", 1 to "60Hz")),
             Setting(9220, "Mirror rear image", listOf(0 to "Off", 1 to "On")),
+            Setting(8224, "Rotate front image", listOf(0 to "Off", 1 to "On")),
             Setting(8226, "Rotate rear image", listOf(0 to "Off", 1 to "On")),
             Setting(9330, "Privacy mode", listOf(0 to "Off", 1 to "On")),
             Setting(9347, "Rear camera", listOf(0 to "Off", 1 to "On", 2 to "Only while driving", 3 to "Only when parked")),
@@ -75,5 +76,7 @@ object Settings {
     )
 
     /** Values the camera reports that aren't settings (status, read-only or unknown). Listed only in the test report. */
-    val NOT_SETTINGS = setOf(2001, 2016, 8202, 8222, 8220, 8201, 3008, 3009, 3028, 9315, 9340, 9352)
+    val NOT_SETTINGS = setOf(2001, 2016, 8202, 8222, 8220, 8201, 3008, 3009, 3028, 9315, 9340, 9352,
+        // Older duplicates of settings above, or ones for the interior camera you don't have.
+        2002, 2004, 2005, 2006, 8203, 8225, 9219, 9322, 9333, 9336, 9338, 9339)
 }

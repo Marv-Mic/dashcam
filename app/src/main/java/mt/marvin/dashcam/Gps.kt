@@ -21,8 +21,9 @@ object Gps {
         for ((i, e) in table.withIndex()) {
             if (i % every != 0 && i != table.size - 1) continue
             val (pos, size) = e
-            if (size < 20 || size > 4096) continue
-            val rec = range(path, pos, pos + size - 1) ?: continue
+            if (size < 20) continue
+            // Records are 16 KB boxes on the A329S but the position sits in the first ~100 bytes.
+            val rec = range(path, pos, pos + minOf(size, 512) - 1) ?: continue
             val pt = parse(rec)
             if (pt != null) out += pt
             else if (!logged) { logged = true; Log.add("GPS $path: record at $pos ($size bytes) has no fix: ${rec.take(96).joinToString("") { "%02x".format(it) }}") }

@@ -1,0 +1,82 @@
+package mt.marvin.dashcam
+
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.RemoteViews
+
+/** Where did I park: the car's last known GPS position, from the camera's live fix or the newest clip. */
+object Park {
+    private fun p(c: Context) = c.getSharedPreferences("park", Context.MODE_PRIVATE)
+
+    class Spot(val lat: Double, val lon: Double, val epoch: Long)
+
+    fun get(c: Context): Spot? {
+        val pr = p(c)
+        if (!pr.contains("lat")) return null
+        return Spot(pr.getFloat("lat", 0f).toDouble(), pr.getFloat("lon", 0f).toDouble(), pr.getLong("t", 0))
+    }
+
+    @Synchronized fun update(c: Context, pt: Gps.Point) = save(c, pt.lat, pt.lon, pt.epoch)
+
+    @Synchronized fun save(c: Context, lat: Double, lon: Double, epoch: Long) {
+        if (lat == 0.0 && lon == 0.0) return
+        val cur = get(c)
+        if (cur != null && cur.epoch > epoch) return
+        p(c).edit().putFloat("lat", lat.toFloat()).putFloat("lon", lon.toFloat()).putLong("t", epoch).apply()
+        ParkWidget.refresh(c)
+    }
+
+    /** The camera's own GPS right now (cmd 8058). Called when the app connects. */
+    fun fromCamera(c: Context) {
+        try {
+            val r = Cam.cmd(8058)
+            val lat = Cam.tag(r, "lat")?.toDoubleOrNull() ?: return
+            val lon = Cam.tag(r, "lng")?.toDoubleOrNull() ?: return
+            val t = Cam.tag(r, "timestamp")?.toLongOrNull() ?: (System.currentTimeMillis() / 1000)
+            // The camera's timestamp follows its own clock; never let it claim to be in the future.
+            save(c, lat, lon, minOf(t, System.currentTimeMillis() / 1000))
+        } catch (_: Exception) {}
+    }
+
+    /** Opens walking directions to the car in Google Maps (or any maps app). */
+    fun directions(c: Context): Boolean {
+        val s = get(c) ?: return false
+        val nav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${s.lat},${s.lon}&mode=w")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val geo = Intent(Intent.ACTION_VIEW, Uri.parse("geo:${s.lat},${s.lon}?q=${s.lat},${s.lon}(My car)")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try { c.startActivity(nav); true } catch (_: Exception) {
+            try { c.startActivity(geo); true } catch (_: Exception) { false }
+        }
+    }
+}
+
+/** 1x1 round widget: tap for walking directions to where the car is parked. */
+class ParkWidget : AppWidgetProvider() {
+    override fun onUpdate(c: Context, mgr: AppWidgetManager, ids: IntArray) = refresh(c)
+
+    companion object {
+        fun refresh(c: Context) {
+            val mgr = AppWidgetManager.getInstance(c)
+            val ids = mgr.getAppWidgetIds(ComponentName(c, ParkWidget::class.java))
+            if (ids.isEmpty()) return
+            val v = RemoteViews(c.packageName, R.layout.park_widget)
+            val go = Intent(c, ParkActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            v.setOnClickPendingIntent(R.id.root, PendingIntent.getActivity(c, 3, go,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+            mgr.updateAppWidget(ids, v)
+        }
+    }
+}
+
+/** Invisible hop so the widget can open directions (or say there's no spot yet). */
+class ParkActivity : android.app.Activity() {
+    override fun onCreate(saved: android.os.Bundle?) {
+        super.onCreate(saved)
+        if (!Park.directions(this)) Ui.toast(this, "No parking spot yet. Open the Dashcam app in the car once.")
+        finish()
+    }
+}

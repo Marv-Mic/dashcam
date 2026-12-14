@@ -10,4 +10,5 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>
+    <string name="park_desc">Tap for walking directions to where your car is parked.</string>
 </resources>
