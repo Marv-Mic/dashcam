@@ -39,7 +39,8 @@ object Log {
         }
         clips.firstOrNull()?.let { c ->
             step("Example file") { "${c.name} at ${c.path}" }
-            step("Thumbnail") { Cam.thumb(c.path)?.let { "${it.size} bytes" } ?: "none" }
+            step("Thumbnail from camera") { Cam.thumb(c.path)?.let { "${it.size} bytes" } ?: "none" }
+            step("Thumbnail from video") { Frame.grab(c)?.let { "${it.width}x${it.height}" } ?: "none" }
             step("Partial read") {
                 Cam.lock.lock()
                 try {
@@ -51,7 +52,8 @@ object Log {
                 } finally { Cam.lock.unlock() }
             }
         }
-        clips.firstOrNull { it.lens == 'F' }?.let { c ->
+        // Newest finished front clip (the very newest may still be recording).
+        clips.filter { it.lens == 'F' }.sortedBy { it.time }.let { if (it.size > 1) it.dropLast(1) else it }.lastOrNull()?.let { c ->
             step("GPS in ${c.name}") {
                 val pts = Gps.read(c.path, every = 20)
                 when {

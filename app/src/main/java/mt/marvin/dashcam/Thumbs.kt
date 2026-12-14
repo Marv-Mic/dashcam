@@ -20,6 +20,7 @@ object Thumbs {
     private val main = Handler(Looper.getMainLooper())
     private var worker: Thread? = null
     @Volatile var paused = false
+    @Volatile private var cameraThumbs = true
     private lateinit var dir: File
 
     fun show(c: Context, clip: Clip?, view: ImageView) {
@@ -47,9 +48,15 @@ object Thumbs {
         val f = File(dir, clip.name + ".jpg")
         if (f.exists()) BitmapFactory.decodeFile(f.path)?.let { return it }
         if (clip.name in failed || !Cam.connected) return null
-        val bytes = try { Cam.thumb(clip.path) } catch (_: Exception) { null }
-        if (bytes == null) { failed += clip.name; return null }
-        f.writeBytes(bytes)
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        val bytes = if (cameraThumbs) try { Cam.thumb(clip.path) } catch (_: Exception) { null } else null
+        if (bytes != null) {
+            f.writeBytes(bytes)
+            return BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        }
+        cameraThumbs = false // this camera doesn't hand out previews: make them from the video instead
+        val bmp = Frame.grab(clip)
+        if (bmp == null) { failed += clip.name; return null }
+        f.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+        return bmp
     }
 }
