@@ -64,6 +64,18 @@ object Log {
             }
         }
         step("Live view address") { Cam.cmd(2019).replace(Regex("\\s+"), " ") }
+        r.append("\nFULL CAMERA DUMP\n")
+        val known = Settings.groups.flatMap { it.items }.associateBy { it.cmd }
+        val values = try { Cam.status() } catch (_: Exception) { emptyMap() }
+        val unknown = values.keys.filter { it !in known && it !in Settings.NOT_SETTINGS }.sorted()
+        r.append("In the app: ${values.keys.count { it in known }}. Not mapped yet: ${unknown.joinToString(" ") { "$it=${values[it]}" }}\n")
+        // Read-only queries only. 3002 = list of supported commands, 3031 = the camera's own menu with option names.
+        for (id in listOf(3002, 3031, 3012, 3014, 8260, 3024, 3017, 9344, 9345, 8058, 2019, 3029)) {
+            val body = try { Cam.cmd(id) } catch (e: Exception) { "failed: ${e.message}" }
+            val clean = body.replace(Regex("\\s+"), " ")
+                .replace(Regex("(?i)<(PASSPHRASE|PASSWORD)>[^<]*<"), "<$1>(hidden)<")
+            r.append("\n[$id] ").append(clean.take(20000)).append('\n')
+        }
         step("Settings") {
             val s = Cam.status()
             val known = Settings.groups.flatMap { it.items }.map { it.cmd }.toSet()
