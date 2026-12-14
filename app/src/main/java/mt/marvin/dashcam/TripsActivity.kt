@@ -21,7 +21,9 @@ class TripsActivity : Activity() {
             @JavascriptInterface fun data(): String = build()
         }, "Android")
         setContentView(web)
-        web.loadUrl("file:///android_asset/trips.html")
+        // Loaded with a web address so map tile servers see a proper referrer (OpenStreetMap requires one).
+        val html = assets.open("trips.html").bufferedReader().use { it.readText() }
+        web.loadDataWithBaseURL("https://marv-mic.github.io/dashcam/", html, "text/html", "utf-8", null)
     }
 
     private fun hex(id: Int) = String.format("#%06X", getColor(id) and 0xFFFFFF)
@@ -41,6 +43,6 @@ class TripsActivity : Activity() {
             .put("bg", hex(R.color.bg)).put("card", hex(R.color.card)).put("fg", hex(R.color.fg))
             .put("muted", hex(R.color.muted)).put("accent", hex(R.color.accent))
             .put("chip", hex(R.color.chip_on)).put("chipfg", hex(R.color.chip_on_fg))
-        return JSONObject().put("trips", trips).put("dark", dark).put("colors", colors).toString()
+        return JSONObject().put("progress", Trips.progress).put("trips", trips).put("dark", dark).put("colors", colors).toString()
     }
 }

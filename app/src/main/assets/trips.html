@@ -20,6 +20,7 @@
   .m { color:var(--muted); font-size:13px; }
   .empty { padding:40px 28px; text-align:center; color:var(--muted); }
   .leaflet-container { background:var(--card); }
+  .darktiles { filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9); }
 </style></head>
 <body>
 <div class="top"><h1>Trips</h1>
@@ -32,8 +33,9 @@ const D = JSON.parse(Android.data());
 for (const [k,v] of Object.entries(D.colors)) document.documentElement.style.setProperty('--'+k, v);
 const dark = D.dark;
 const map = L.map('map', { zoomControl:false, attributionControl:true });
-L.tileLayer('https://{s}.basemaps.cartocdn.com/' + (dark ? 'dark_all' : 'rastertiles/voyager') + '/{z}/{x}/{y}{r}.png',
-  { maxZoom:19, subdomains:'abcd', attribution:'© OpenStreetMap, © CARTO' }).addTo(map);
+// OpenStreetMap's own tiles (no key). In dark mode they're colour-inverted to match the app.
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+  { maxZoom:19, attribution:'© OpenStreetMap', className: dark ? 'darktiles' : '' }).addTo(map);
 const ranges = [['Week',7],['Month',31],['Year',366],['All',1e9]];
 let range = 2, lines = [], sel = -1;
 const now = Date.now()/1000;
@@ -47,7 +49,7 @@ function draw(){
   document.getElementById('sum').textContent = trips.length ? `${trips.length} trip${trips.length==1?'':'s'} · ${km.toFixed(0)} km` : '';
   const list = document.getElementById('list');
   if (!trips.length) {
-    list.innerHTML = `<div class="empty">${D.trips.length ? 'No trips in this period.' : 'No trips yet. Each time the app connects to the dashcam it logs the routes from your clips (just the GPS, no video).'}</div>`;
+    list.innerHTML = `<div class="empty">${D.trips.length ? 'No trips in this period.' : (D.progress || 'No trips yet. Each time the app connects to the dashcam it logs the routes from your clips (just the GPS, no video).')}</div>`;
     map.setView([35.9, 14.4], 10); return;
   }
   const bounds = L.latLngBounds([]);

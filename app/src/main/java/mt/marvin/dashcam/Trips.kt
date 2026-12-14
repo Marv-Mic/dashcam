@@ -20,7 +20,7 @@ object Trips {
     var onChange: (() -> Unit)? = null
 
     private fun file(c: Context) = File(c.filesDir, "trips.csv")
-    private fun seen(c: Context) = c.getSharedPreferences("gps_seen2", Context.MODE_PRIVATE)
+    private fun seen(c: Context) = c.getSharedPreferences("gps_seen3", Context.MODE_PRIVATE)
 
     /** Points for one clip, if logged. */
     fun forClip(c: Context, clip: Clip): List<Gps.Point> {
@@ -59,8 +59,9 @@ object Trips {
     fun sync(c: Context, clips: List<Clip>) {
         if (syncing) return
         val s = seen(c)
-        val todo = clips.filter { it.lens == 'F' && !s.contains(it.name) }.sortedBy { it.time }
-            .dropLast(1) // the newest clip may still be recording
+        // Newest first: the drive you just did shows up straight away; older ones fill in after.
+        val todo = clips.filter { it.lens == 'F' && !s.contains(it.name) }.sortedByDescending { it.time }
+            .drop(1) // the newest clip may still be recording
         if (todo.isEmpty()) return
         syncing = true
         Thread {
@@ -70,9 +71,11 @@ object Trips {
                     while (SaveService.running || Thumbs.paused) Thread.sleep(1000) // saving and playing come first
                     progress = "Logging trips ${i + 1} of ${todo.size}"
                     onChange?.invoke()
-                    val pts = try { Gps.read(clip.path) } catch (e: Exception) { Log.add("GPS failed: $e"); null } ?: continue
+                    val pts = try { Gps.read(clip.path, every = 5) } catch (e: Exception) { Log.add("GPS failed: $e"); null } ?: continue
                     if (pts.isNotEmpty()) { append(c, pts); Park.update(c, pts.last()) }
-                    s.edit().putString(clip.name, if (pts.isEmpty()) "" else "${pts.first().epoch}-${pts.last().epoch}").apply()
+                    // A driving clip with no position yet (no GPS fix) gets another try next time; parked ones don't.
+                    if (pts.isNotEmpty()) s.edit().putString(clip.name, "${pts.first().epoch}-${pts.last().epoch}").apply()
+                    else if (clip.parking) s.edit().putString(clip.name, "").apply()
                 }
             } finally {
                 syncing = false
