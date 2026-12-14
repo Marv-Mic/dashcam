@@ -35,12 +35,19 @@ object Settings {
             Setting(9220, "Mirror rear image", listOf(0 to "Off", 1 to "On")),
             Setting(8226, "Rotate rear image", listOf(0 to "Off", 1 to "On")),
             Setting(9330, "Privacy mode", listOf(0 to "Off", 1 to "On")),
+            Setting(9347, "Rear camera", listOf(0 to "Off", 1 to "On", 2 to "Only while driving", 3 to "Only when parked")),
+            Setting(9342, "Join front and rear into one video", listOf(0 to "Off", 2 to "Front + rear")),
         )),
         Group("Text on the video", listOf(
             Setting(2008, "Date and time", listOf(0 to "Off", 1 to "On")),
             Setting(8210, "GPS speed and position", listOf(0 to "Off", 1 to "Speed + Coordinates", 2 to "Speed", 3 to "Coordinates")),
             Setting(8213, "Camera model", listOf(0 to "Off", 1 to "On")),
             Setting(9348, "Car battery voltage", listOf(0 to "Off", 1 to "On")),
+            Setting(9229, "VIOFO logo", listOf(0 to "Off", 1 to "On")),
+            Setting(9311, "HDR label", listOf(0 to "Off", 1 to "On")),
+            Setting(9230, "Custom text", listOf(0 to "Off", 1 to "On")),
+            Setting(9231, "Number plate", listOf(0 to "Off", 1 to "On")),
+            Setting(9331, "Text colour", listOf(0 to "White", 1 to "Yellow", 2 to "Cyan", 3 to "Golden")),
         )),
         Group("GPS, time and units", listOf(
             Setting(8208, "GPS", listOf(0 to "Off", 1 to "On")),
@@ -59,6 +66,14 @@ object Settings {
             Setting(9329, "Rear status light", listOf(0 to "Off", 1 to "On")),
             Setting(8223, "Start recording delay", listOf(0 to "Off", 1 to "5sec", 2 to "10sec")),
             Setting(9312, "Remind me to format the card", listOf(0 to "Off", 1 to "15 days", 2 to "30 days", 3 to "60 days")),
+            Setting(9227, "Voice control", listOf(0 to "Off", 1 to "On")),
+        )),
+        Group("Bluetooth remote button", listOf(
+            Setting(9314, "Single press", listOf(0 to "Microphone on/off", 1 to "Take a photo", 2 to "Wi-Fi on/off", 3 to "Power off", 4 to "Time-lapse recording", 5 to "HDR on/off", 6 to "Parking mode", 7 to "Rear camera on/off")),
+            Setting(9313, "Other press", listOf(0 to "Microphone on/off", 1 to "Take a photo", 2 to "Wi-Fi on/off", 3 to "Power off", 4 to "Time-lapse recording", 5 to "HDR on/off", 6 to "Parking mode", 7 to "Rear camera on/off")),
         )),
     )
+
+    /** Values the camera reports that aren't settings (status, read-only or unknown). Listed only in the test report. */
+    val NOT_SETTINGS = setOf(2001, 2016, 8202, 8222, 8220, 8201, 3008, 3009, 3028, 9315, 9340, 9352)
 }
