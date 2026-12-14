@@ -267,7 +267,9 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         fuelTile.second.second.text = if (st != null) "%.1f L/100".format(st.lPer100) else "Add fill-up"
         val week = try { Trips.trips(this).filter { it.start >= System.currentTimeMillis() / 1000 - 7 * 86400 } } catch (_: Exception) { emptyList() }
         val km = week.sumOf { it.km }
-        tripTile.second.first.text = "This week"
+        val big = Trips.sizeBytes(this) >= Trips.WARN_BYTES
+        tripTile.second.first.text = if (big) "Trip log over 1 GB" else "This week"
+        tripTile.second.first.setTextColor(getColor(if (big) R.color.lock else R.color.muted))
         tripTile.second.second.text = if (week.isEmpty()) "No trips" else "%.0f km · €%.0f".format(km, km * Car.costPerKm(this))
     }
 
