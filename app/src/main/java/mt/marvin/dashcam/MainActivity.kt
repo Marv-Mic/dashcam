@@ -160,11 +160,16 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
 
         val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
         if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(perm), 1)
-        else connect()
+        else connect(quiet = true)
         render()
     }
 
-    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) = connect()
+    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) = connect(quiet = true)
+
+    override fun onIdle() {
+        connecting = false
+        runOnUiThread { setStatus(R.color.muted, "Not connected", "Connect"); render() }
+    }
 
     override fun onResume() {
         super.onResume()
@@ -178,6 +183,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         SaveService.current?.let { onProgress(it) }
         Thumbs.paused = false
         if (Cam.connected && captures.isNotEmpty()) render()
+        else if (!Cam.connected && !connecting && ::statusText.isInitialized && statusRight.text == "Connect") connect(quiet = true)
     }
 
     override fun onPause() {
@@ -192,12 +198,13 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
 
     // ---------------------------------------------------------------- connection
 
-    private fun connect() {
+    /** quiet: on opening the app, only notice if the phone is already on the camera's Wi-Fi. */
+    private fun connect(quiet: Boolean = false) {
         if (connecting) return
         connecting = true
-        setStatus(R.color.muted, "Looking for the dashcam…", "")
+        setStatus(R.color.muted, if (quiet) "Checking…" else "Looking for the dashcam…", "")
         thread {
-            try { Cam.connect(applicationContext, this) }
+            try { Cam.connect(applicationContext, this, quiet) }
             catch (e: Exception) { Log.add("Connect crashed: $e"); onFailed("Couldn't start connecting: ${e.message}. Tap to retry.") }
         }
     }
@@ -227,7 +234,8 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         dot.background = Ui.round(this, color, 5)
         statusText.text = text
         statusRight.text = right
-        statusRight.setTextColor(getColor(if (right == "Retry") R.color.accent else R.color.muted))
+        statusRight.setTextColor(getColor(if (right == "Retry" || right == "Connect") R.color.accent else R.color.muted))
+        statusRight.typeface = android.graphics.Typeface.create("sans-serif-medium", if (right == "Retry" || right == "Connect") android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
     }
 
     private fun showPark() {
@@ -290,7 +298,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         adapter.notifyDataSetChanged()
         empty.visibility = if (out.isEmpty()) View.VISIBLE else View.GONE
         empty.text = when {
-            !Cam.connected -> "Sit in the car with it switched on.\nThe app joins the dashcam's Wi-Fi by itself."
+            !Cam.connected -> "In the car with it switched on?\nTap Connect at the top."
             captures.isEmpty() -> "Loading clips…"
             filter == Filter.LOCKED -> if (captures.any { it.doorSlam }) "No locked clips, apart from ${captures.count { it.doorSlam }} likely door slams (under Parking)." else "No locked clips."
             filter == Filter.PARKING -> "No parking clips."

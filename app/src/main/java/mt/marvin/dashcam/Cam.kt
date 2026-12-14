@@ -41,10 +41,12 @@ object Cam {
         fun onConnected()
         fun onFailed(text: String)
         fun onNeedWifiPanel() {}
+        fun onIdle() {}
     }
 
     /** Find the camera: first a Wi-Fi the phone is already on, otherwise ask Android to join it. */
-    fun connect(c: Context, l: Listener) {
+    /** quiet = only check whether the phone is already on the camera's Wi-Fi; never pop up anything. */
+    fun connect(c: Context, l: Listener, quiet: Boolean = false) {
         val cm = c.getSystemService(ConnectivityManager::class.java)
         network?.let { n -> if (probe(n, host) != null) { l.onConnected(); return } }
         release(c)
@@ -59,6 +61,8 @@ object Cam {
             if (fw == null && h != DEFAULT_HOST) { h = DEFAULT_HOST; fw = probe(n, h) }
             if (fw != null) { use(c, n, h, fw); l.onConnected(); return }
         }
+
+        if (quiet) { l.onIdle(); return }
 
         val p = prefs(c)
         val ssid = p.getString("ssid", null)
