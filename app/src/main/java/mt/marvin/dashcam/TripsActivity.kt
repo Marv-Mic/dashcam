@@ -43,6 +43,6 @@ class TripsActivity : Activity() {
             .put("bg", hex(R.color.bg)).put("card", hex(R.color.card)).put("fg", hex(R.color.fg))
             .put("muted", hex(R.color.muted)).put("accent", hex(R.color.accent))
             .put("chip", hex(R.color.chip_on)).put("chipfg", hex(R.color.chip_on_fg))
-        return JSONObject().put("progress", Trips.progress).put("trips", trips).put("dark", dark).put("colors", colors).toString()
+        return JSONObject().put("costPerKm", Car.costPerKm(this)).put("progress", Trips.progress).put("trips", trips).put("dark", dark).put("colors", colors).toString()
     }
 }

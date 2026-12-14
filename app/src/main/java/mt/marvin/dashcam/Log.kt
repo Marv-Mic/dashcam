@@ -149,9 +149,9 @@ object Log {
     private fun hide(s: String) = s.replace(Regex("(?i)<(PASSPHRASE|PASSWORD|PASSWD|PWD)>[^<]*<"), "<$1>(hidden)<")
 
     fun share(c: Context, test: String) {
-        val body = "Dashcam app test report (build ${Updater.current(c)})\n\n$test\n\nRecent camera log:\n${text()}"
+        val body = "Mazda 2 app test report (build ${Updater.current(c)})\n\n$test\n\nRecent camera log:\n${text()}"
         c.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
-            .putExtra(Intent.EXTRA_SUBJECT, "Dashcam app test report")
+            .putExtra(Intent.EXTRA_SUBJECT, "Mazda 2 app test report")
             .putExtra(Intent.EXTRA_TEXT, body), "Share test report"))
     }
 }

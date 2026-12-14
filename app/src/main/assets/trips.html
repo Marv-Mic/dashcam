@@ -46,7 +46,7 @@ function draw(){
   lines.forEach(l=>map.removeLayer(l)); lines=[];
   const trips = D.trips.filter(t => now - t.start < ranges[range][1]*86400);
   const km = trips.reduce((a,t)=>a+t.km,0);
-  document.getElementById('sum').textContent = trips.length ? `${trips.length} trip${trips.length==1?'':'s'} · ${km.toFixed(0)} km` : '';
+  document.getElementById('sum').textContent = trips.length ? `${trips.length} trip${trips.length==1?'':'s'} · ${km.toFixed(0)} km · ≈ €${(km*D.costPerKm).toFixed(2)}` : '';
   const list = document.getElementById('list');
   if (!trips.length) {
     list.innerHTML = `<div class="empty">${D.trips.length ? 'No trips in this period.' : (D.progress || 'No trips yet. Each time the app connects to the dashcam it logs the routes from your clips (just the GPS, no video).')}</div>`;
@@ -63,7 +63,7 @@ function draw(){
   map.fitBounds(bounds, { padding:[24,24] });
   list.innerHTML = trips.map((t,i)=>`<div class="trip ${sel==i?'on':''}" onclick="sel=${sel==i?-1:i};draw()">
     <div><b>${fmtDate(t.start)}</b> <span class="m">${fmtTime(t.start)}–${fmtTime(t.end)}</span></div>
-    <div class="m">${t.km.toFixed(1)} km · max ${Math.round(t.max)} km/h</div></div>`).join('');
+    <div class="m">${t.km.toFixed(1)} km · max ${Math.round(t.max)} km/h · ≈ €${(t.km*D.costPerKm).toFixed(2)}</div></div>`).join('');
   if (sel>=0) list.children[sel].scrollIntoView({block:'nearest'});
 }
 draw();
