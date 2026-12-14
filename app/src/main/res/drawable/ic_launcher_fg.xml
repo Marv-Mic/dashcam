@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Side view of a 2020 Mazda 2 hatchback (original drawing, no badges). Also used as the themed (monochrome) icon. -->
+<!-- Front three-quarter view of a 2020 Mazda 2 hatchback (original drawing, no badges). Also used as the themed (monochrome) icon. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <group android:translateX="-1" android:translateY="2">
-        <path android:fillColor="@color/icon_fg" android:fillType="evenOdd" android:pathData="M27,61.5 L25.6,56 C25.4,53 26,51 27.5,49.5 L30.5,45 C32,43.2 35,42.2 39,41.8 C46,41 52,41 56,41.6 C59,42 61,43 63.5,44.8 L69,48.6 C75,49.2 80.5,50 83.5,51.8 C85,52.8 85.3,54.5 85,56.5 L84.4,60 C84.2,61 83.4,61.5 82.4,61.5 L81,61.5 A7,7 0 0,0 67,61.5 L41,61.5 A7,7 0 0,0 27,61.5 Z M32.5,47.6 L34.6,44.6 C36.5,43.6 41,43.1 46.5,42.9 L46.5,47.3 Z M48,42.9 L56,42.9 C58.5,43.2 61,44.5 64.5,48.2 L48,48.2 Z M77.5,50.6 L84,52.4 L83.4,53.6 L77.8,52.2 Z" />
-        <path android:fillColor="@color/icon_fg" android:fillType="evenOdd" android:pathData="M28.8,61 A5.2,5.2 0 1,0 39.2,61 A5.2,5.2 0 1,0 28.8,61 Z M31.6,61 A2.4,2.4 0 1,0 36.4,61 A2.4,2.4 0 1,0 31.6,61 Z M68.8,61 A5.2,5.2 0 1,0 79.2,61 A5.2,5.2 0 1,0 68.8,61 Z M71.6,61 A2.4,2.4 0 1,0 76.4,61 A2.4,2.4 0 1,0 71.6,61 Z" />
+    <group android:translateX="-2" android:translateY="-2">
+        <path android:fillColor="@color/icon_fg" android:fillType="evenOdd" android:pathData="M24,66 L22.8,58 C22.6,54.5 24,52.4 27,51.2 L44,45.4 C49,41.8 54,39.4 58,38.2 C66,36.4 76,36.6 82,38 C85,38.8 87,40.4 88,42.6 L89.2,48 C89.8,52 89.8,56 89.2,59.6 C89,60.8 88.4,61.4 87.6,61.5 A5,6 0 0,0 77.8,62.6 L66.4,64.4 A7.8,8.8 0 0,0 50.6,67.8 L49,69.4 C40,69.2 30,68 24,66 Z M46,45.2 L57.2,39.4 L66.6,38.6 L63,45.4 Z M64.8,45.3 L68.6,38.5 L76,38.2 L76,44.6 Z M77.6,44.4 L77.6,38.3 L81.8,38.9 C83.6,39.4 85,40.6 85.6,42 Z M26.4,57.6 C31,55.2 41,55.4 48,57.6 L47,63.4 C41.5,65.4 32,65 27.6,63.4 Z M46.4,56.4 C51,54 56,51 60.6,49.4 L61,50.6 C57,52.8 52,55.8 48.2,58 Z M23.4,55.8 L26.6,54.2 L26.8,55.5 L23.8,56.9 Z" />
+        <path android:fillColor="@color/icon_fg" android:fillType="evenOdd" android:pathData="M28.4,59.4 L46.8,59.4 L46.7,60.2 L28.5,60.2 Z M28.8,61.6 L46.4,61.6 L46.3,62.3 L29,62.3 Z M52.1,67.4 A6.4,7.4 0 1,0 64.9,67.4 A6.4,7.4 0 1,0 52.1,67.4 Z M55.5,67.4 A3,3.6 0 1,0 61.5,67.4 A3,3.6 0 1,0 55.5,67.4 Z M78.6,62 A4,5.3 0 1,0 86.6,62 A4,5.3 0 1,0 78.6,62 Z M80.8,62 A1.8,2.4 0 1,0 84.4,62 A1.8,2.4 0 1,0 80.8,62 Z" />
     </group>
 </vector>
