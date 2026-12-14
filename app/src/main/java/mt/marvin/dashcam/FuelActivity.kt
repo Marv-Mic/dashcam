@@ -11,6 +11,7 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import mt.marvin.dashcam.Car.pumpPrice
 import mt.marvin.dashcam.Car.servicePerKm
 import mt.marvin.dashcam.Car.tyrePerKm
 import java.text.SimpleDateFormat
@@ -72,14 +73,32 @@ class FuelActivity : Activity() {
         col.addView(Ui.label(c, "ADD A FILL-UP"))
         val add = card()
         val odo = field("Odometer (km)", decimal = false)
-        val litres = field("Litres")
         val euros = field("Total paid (€)")
+        val price = field("Price per litre (€)", "%.3f".format(Locale.US, c.pumpPrice))
+        val litres = field("Litres (optional, worked out if empty)")
+        val hint = Ui.text(c, "", 13f, R.color.muted).apply { setPadding(dp(4), 0, 0, dp(8)) }
+        fun update() {
+            val e = num(euros); val pr = num(price)
+            hint.text = if (e != null && pr != null && pr > 0 && litres.text.isEmpty()) "≈ %.2f litres".format(e / pr) else ""
+        }
+        val w = object : android.text.TextWatcher {
+            override fun afterTextChanged(x: android.text.Editable?) = update()
+            override fun beforeTextChanged(x: CharSequence?, a: Int, b: Int, d: Int) {}
+            override fun onTextChanged(x: CharSequence?, a: Int, b: Int, d: Int) {}
+        }
+        euros.addTextChangedListener(w); price.addTextChangedListener(w); litres.addTextChangedListener(w)
+        listOf(odo, euros).forEach { add.addView(it, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }) }
+        add.addView(Ui.text(c, "Price per litre (€)", 13f, R.color.muted).apply { setPadding(dp(4), dp(2), 0, dp(4)) })
+        add.addView(price, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        add.addView(litres, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(4) })
+        add.addView(hint)
         val full = CheckBox(c).apply { text = "Filled to full"; isChecked = true; setTextColor(getColor(R.color.fg)) }
-        listOf(odo, litres, euros).forEach { add.addView(it, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) }) }
         add.addView(full)
         add.addView(Ui.button(c, "Save fill-up", primary = true) {
-            val o = num(odo)?.toInt(); val l = num(litres); val e = num(euros)
-            if (o == null || l == null || e == null || l <= 0) { Ui.toast(c, "Fill in odometer, litres and price"); return@button }
+            val o = num(odo)?.toInt(); val e = num(euros); val pr = num(price)
+            val l = num(litres) ?: if (e != null && pr != null && pr > 0) e / pr else null
+            if (o == null || l == null || e == null || l <= 0) { Ui.toast(c, "Fill in the odometer and the amount paid"); return@button }
+            if (pr != null && pr > 0) c.pumpPrice = pr
             val last = Car.fills(c).lastOrNull()
             if (last != null && o <= last.odo) { Ui.toast(c, "Odometer must be higher than last time (${last.odo} km)"); return@button }
             Car.add(c, Car.Fill(System.currentTimeMillis(), o, l, e, full.isChecked))

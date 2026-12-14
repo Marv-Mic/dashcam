@@ -15,6 +15,9 @@ object Trips {
         val maxKmh get() = points.maxOf { it.kmh }
     }
 
+    /** Trips stay on the phone this long; older ones are removed once they're in a backup. */
+    const val KEEP_DAYS = 90
+
     @Volatile var syncing = false
     @Volatile var progress = ""
     var onChange: (() -> Unit)? = null
@@ -83,5 +86,52 @@ object Trips {
                 onChange?.invoke()
             }
         }.start()
+    }
+
+    fun sizeBytes(c: Context) = file(c).let { if (it.exists()) it.length() else 0L }
+    fun backedUpTo(c: Context) = c.getSharedPreferences("trips", Context.MODE_PRIVATE).getLong("backedUpTo", 0)
+
+    /**
+     * Writes every logged drive to Downloads as a GPX file (opens in Google Earth, Google My Maps and most map apps)
+     * and returns its address for sharing to Drive or Gmail. Afterwards trips older than [KEEP_DAYS] are removed.
+     */
+    fun backup(c: Context): android.net.Uri? {
+        val pts = all(c)
+        if (pts.isEmpty()) return null
+        val iso = java.time.format.DateTimeFormatter.ISO_INSTANT
+        val sb = StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"Mazda 2 app\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n")
+        var last = -1L
+        for (p in pts) {
+            if (last < 0 || p.epoch - last > 600) {
+                if (last >= 0) sb.append("</trkseg></trk>\n")
+                sb.append("<trk><name>").append(java.time.Instant.ofEpochSecond(p.epoch).atZone(java.time.ZoneId.systemDefault())
+                    .format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy HH:mm"))).append("</name><trkseg>\n")
+            }
+            sb.append("<trkpt lat=\"").append("%.6f".format(java.util.Locale.US, p.lat)).append("\" lon=\"")
+                .append("%.6f".format(java.util.Locale.US, p.lon)).append("\"><time>").append(iso.format(java.time.Instant.ofEpochSecond(p.epoch)))
+                .append("</time></trkpt>\n")
+            last = p.epoch
+        }
+        sb.append("</trkseg></trk>\n</gpx>\n")
+        val name = "Mazda 2 trips " + java.time.LocalDate.now() + ".gpx"
+        val v = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "application/gpx+xml")
+            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Download/Mazda 2")
+        }
+        val uri = c.contentResolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, v) ?: return null
+        c.contentResolver.openOutputStream(uri)?.use { it.write(sb.toString().toByteArray()) } ?: return null
+        c.getSharedPreferences("trips", Context.MODE_PRIVATE).edit().putLong("backedUpTo", pts.last().epoch).apply()
+        prune(c)
+        return uri
+    }
+
+    /** Removes points older than [KEEP_DAYS], but only ones already in a backup. */
+    @Synchronized fun prune(c: Context) {
+        val cut = minOf(System.currentTimeMillis() / 1000 - KEEP_DAYS * 86400L, backedUpTo(c))
+        val pts = all(c)
+        if (pts.none { it.epoch < cut }) return
+        file(c).delete()
+        append(c, pts.filter { it.epoch >= cut })
     }
 }
