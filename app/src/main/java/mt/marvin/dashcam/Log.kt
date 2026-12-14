@@ -63,6 +63,7 @@ object Log {
                 }
             }
         }
+        step("Live view address") { Cam.cmd(2019).replace(Regex("\\s+"), " ") }
         step("Settings") {
             val s = Cam.status()
             val known = Settings.groups.flatMap { it.items }.map { it.cmd }.toSet()

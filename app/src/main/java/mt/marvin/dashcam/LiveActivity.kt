@@ -1,0 +1,116 @@
+package mt.marvin.dashcam
+
+import android.app.Activity
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.rtsp.RtspMediaSource
+import androidx.media3.ui.PlayerView
+import kotlin.concurrent.thread
+
+/** What the camera sees right now, over its own Wi-Fi (RTSP stream). Front, rear or both. */
+class LiveActivity : Activity() {
+    private var player: ExoPlayer? = null
+    private lateinit var view: PlayerView
+    private lateinit var msg: TextView
+    private lateinit var chips: List<Pair<Int, TextView>>
+    private var source = -1
+
+    private fun dp(v: Number) = Ui.dp(this, v)
+
+    override fun onCreate(saved: Bundle?) {
+        super.onCreate(saved)
+        val c = this
+        val col = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
+        view = PlayerView(c).apply { setBackgroundColor(Color.BLACK); useController = false }
+        val frame = object : FrameLayout(c) {
+            override fun onMeasure(w: Int, h: Int) {
+                super.onMeasure(w, MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(w) * 9 / 16, MeasureSpec.EXACTLY))
+            }
+        }
+        frame.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        col.addView(frame)
+        val body = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(16), dp(20), dp(24)) }
+        body.addView(Ui.text(c, "Live", 22f, bold = true))
+        val seg = Ui.row(c).apply { setPadding(0, dp(12), 0, 0) }
+        // Camera's own "which picture to stream" setting (8202): 0 front, 2 rear, 5 all cameras.
+        chips = listOf(0 to "Front", 2 to "Rear", 5 to "Both").map { (v, name) ->
+            v to Ui.chip(c, name) { pick(v) }.also { seg.addView(it, Ui.lp(0, WRAP_CONTENT, 1f, dp(8))) }
+        }
+        body.addView(seg)
+        msg = Ui.text(c, "Connecting to the camera…", 14f, R.color.muted).apply { setPadding(dp(4), dp(14), 0, 0) }
+        body.addView(msg)
+        col.addView(body)
+        setContentView(col)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (!Cam.connected) { msg.text = "Connect to the dashcam first."; return }
+        Thumbs.paused = true
+        Cam.bindForPlayback(this, true)
+        thread {
+            val cur = Cam.status()[8202] ?: 0
+            runOnUiThread { source = cur; mark(); start() }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        player?.release(); player = null
+        Cam.bindForPlayback(this, false)
+        Thumbs.paused = false
+    }
+
+    private fun mark() = chips.forEach { (v, t) -> Ui.setOn(t, v == source || (source !in listOf(0, 2, 5) && v == 0)) }
+
+    private fun pick(v: Int) {
+        if (v == source) return
+        source = v; mark()
+        player?.release(); player = null
+        msg.text = "Switching…"
+        thread {
+            val ok = Cam.set(8202, v)
+            Log.add("Live source $v: ${if (ok) "ok" else "not confirmed"}")
+            runOnUiThread { start() }
+        }
+    }
+
+    private fun start() {
+        thread {
+            // Ask the camera for its stream address; fall back to the usual Novatek one.
+            val reply = try { Cam.cmd(2019) } catch (_: Exception) { "" }
+            val url = Regex("rtsp://[^<\\s\"]+").find(reply)?.value?.replace(Regex("rtsp://[^/:]+"), "rtsp://${Cam.host}")
+                ?: "rtsp://${Cam.host}/xxx.mov"
+            Log.add("Live URL $url")
+            runOnUiThread {
+                val p = ExoPlayer.Builder(this).build()
+                player?.release()
+                player = p
+                view.player = p
+                p.addListener(object : Player.Listener {
+                    override fun onPlaybackStateChanged(state: Int) {
+                        if (state == Player.STATE_READY) msg.text = "Live from the camera. Recording carries on as normal."
+                    }
+                    override fun onPlayerError(e: PlaybackException) {
+                        Log.add("Live failed: ${e.errorCodeName} ${e.message}")
+                        msg.text = "The live picture didn't start. Run the test in Settings and send me the report."
+                    }
+                })
+                p.setMediaSource(RtspMediaSource.Factory().setForceUseRtpTcp(true).setTimeoutMs(8000)
+                    .createMediaSource(MediaItem.fromUri(Uri.parse(url))))
+                p.prepare()
+                p.playWhenReady = true
+            }
+        }
+    }
+}

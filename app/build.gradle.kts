@@ -50,4 +50,6 @@ dependencies {
     // Plays clips straight off the camera before you decide to save them.
     implementation("androidx.media3:media3-exoplayer:1.4.1")
     implementation("androidx.media3:media3-ui:1.4.1")
+    // Live view from the camera (RTSP).
+    implementation("androidx.media3:media3-exoplayer-rtsp:1.4.1")
 }
