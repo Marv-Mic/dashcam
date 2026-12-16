@@ -96,7 +96,7 @@ object Log {
             val ext = files.groupingBy { (Cam.tag(it, "NAME") ?: "").substringAfterLast('.') }.eachCount()
             "${files.size} files. Folders: " + byFolder.entries.joinToString("; ") { (k, v) ->
                 "$k=${v.size} (${v.sumOf { f -> Cam.tag(f, "SIZE")?.toLongOrNull() ?: 0 } shr 20} MB)" } +
-                ". ATTR: $attrs. Types: $ext. Oldest: ${files.lastOrNull()?.let { Cam.tag(it, "NAME") }}, newest: ${files.firstOrNull()?.let { Cam.tag(it, "NAME") }}" +
+                ". ATTR: $attrs. Types: $ext. Oldest: ${files.mapNotNull { Cam.tag(it, "NAME") }.minOrNull()}, newest: ${files.mapNotNull { Cam.tag(it, "NAME") }.maxOrNull()}" +
                 ". Example entry: " + (files.firstOrNull() ?: "")
         }
 
