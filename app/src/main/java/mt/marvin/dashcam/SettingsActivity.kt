@@ -100,6 +100,8 @@ class SettingsActivity : Activity() {
         asc.addView(Ui.text(c, "When your phone connects to the car's Bluetooth, the phone says \"Turn on Wi-Fi\" through the car speakers (the camera's voice control), quietly joins the dashcam, picks up new trips and where the car is, and lets go when you switch off. No footage, no mobile data needed. Set it up once while connected to the camera, so voice control gets switched on.", 13f, R.color.muted).apply { setPadding(0, dp(6), 0, 0) })
         asc.addView(Ui.button(c, if (carName != null) "Change car" else "Pick your car's Bluetooth", primary = carName == null) { pickCar() },
             Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+        asc.addView(Ui.button(c, "Play \"Turn on Wi-Fi\" now") { thread { CarSync.say(applicationContext) } },
+            Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
         if (carName != null) asc.addView(Ui.button(c, "Turn off") { CarSync.setCar(c, null, null); recreate() },
             Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
         col.addView(asc)
