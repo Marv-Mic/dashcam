@@ -24,6 +24,10 @@ class LiveActivity : Activity() {
     private lateinit var msg: TextView
     private lateinit var chips: List<Pair<Int, TextView>>
     private var source = -1
+    private var direct: RtspLive? = null
+    private lateinit var surfaceView: android.view.SurfaceView
+    @Volatile private var surface: android.view.Surface? = null
+    private var gen = 0
 
     private fun dp(v: Number) = Ui.dp(this, v)
 
@@ -37,7 +41,16 @@ class LiveActivity : Activity() {
                 super.onMeasure(w, MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(w) * 9 / 16, MeasureSpec.EXACTLY))
             }
         }
+        frame.setBackgroundColor(Color.BLACK)
+        view.visibility = android.view.View.GONE
         frame.addView(view, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        surfaceView = android.view.SurfaceView(c)
+        surfaceView.holder.addCallback(object : android.view.SurfaceHolder.Callback {
+            override fun surfaceCreated(h: android.view.SurfaceHolder) { surface = h.surface; if (pending) { pending = false; start() } }
+            override fun surfaceChanged(h: android.view.SurfaceHolder, f: Int, w: Int, hh: Int) {}
+            override fun surfaceDestroyed(h: android.view.SurfaceHolder) { surface = null; direct?.close(); direct = null }
+        })
+        frame.addView(surfaceView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         col.addView(frame)
         val body = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(16), dp(20), dp(24)) }
         body.addView(Ui.text(c, "Live", 22f, bold = true))
@@ -67,6 +80,8 @@ class LiveActivity : Activity() {
     override fun onStop() {
         super.onStop()
         player?.release(); player = null
+        direct?.close(); direct = null
+        gen++
         Cam.bindForPlayback(this, false)
         Thumbs.paused = false
     }
@@ -77,6 +92,7 @@ class LiveActivity : Activity() {
         if (v == source) return
         source = v; mark()
         player?.release(); player = null
+        direct?.close(); direct = null
         msg.text = "Switching…"
         thread {
             val ok = Cam.set(8202, v)
@@ -90,9 +106,46 @@ class LiveActivity : Activity() {
     private var attempt = 0
     private val modes = listOf("UDP", "TCP")
 
+    private var pending = false
+
+    private fun liveUrl(): String {
+        val reply = try { Cam.cmd(2019) } catch (_: Exception) { "" }
+        return Regex("rtsp://[^<\\s\"]+").find(reply)?.value?.replace(Regex("rtsp://[^/:]+"), "rtsp://${Cam.host}")
+            ?: "rtsp://${Cam.host}/xxx.mov"
+    }
+
+    /** First our own direct player; if it shows nothing within 12 seconds, the standard player (UDP, then TCP). */
     private fun start() {
-        attempt = 0
-        startMode()
+        val sf = surface ?: run { pending = true; return }
+        val my = ++gen
+        surfaceView.visibility = android.view.View.VISIBLE
+        view.visibility = android.view.View.GONE
+        thread {
+            val url = liveUrl()
+            Log.add("Live URL $url (direct player)")
+            var shown = false
+            var fellBack = false
+            val fallback = {
+                runOnUiThread {
+                    if (my == gen && !shown && !fellBack) {
+                        fellBack = true
+                        direct?.close(); direct = null
+                        surfaceView.visibility = android.view.View.GONE
+                        view.visibility = android.view.View.VISIBLE
+                        msg.text = "Trying another way…"
+                        attempt = 0
+                        startMode()
+                    }
+                }
+            }
+            runOnUiThread {
+                if (my != gen) return@runOnUiThread
+                direct = RtspLive(url, sf,
+                    onFirstFrame = { shown = true; runOnUiThread { msg.text = "Live from the camera. Recording carries on as normal." } },
+                    onFail = { fallback() }).also { it.start() }
+                surfaceView.postDelayed({ if (!shown) { Log.add("Live (direct): no picture after 12 s"); fallback() } }, 12_000)
+            }
+        }
     }
 
     private fun startMode() {
