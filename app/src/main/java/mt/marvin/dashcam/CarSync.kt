@@ -78,7 +78,22 @@ class CarSyncService : Service(), Cam.Listener {
         t.language = java.util.Locale.UK
         t.setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
             .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        // Phone media volume to 60% just for this, then back to what it was.
+        val am = getSystemService(android.media.AudioManager::class.java)
+        val stream = android.media.AudioManager.STREAM_MUSIC
+        val before = am.getStreamVolume(stream)
+        val target = (am.getStreamMaxVolume(stream) * 0.6).toInt()
+        val finished = java.util.concurrent.CountDownLatch(1)
+        t.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+            override fun onStart(id: String?) {}
+            override fun onDone(id: String?) { finished.countDown() }
+            @Deprecated("old API") override fun onError(id: String?) { finished.countDown() }
+        })
+        try { if (before < target) am.setStreamVolume(stream, target, 0) } catch (_: Exception) {}
         t.speak("Turn on Wi-Fi", android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "wifi")
+        finished.await(8, java.util.concurrent.TimeUnit.SECONDS)
+        Thread.sleep(500)
+        try { if (before < target) am.setStreamVolume(stream, before, 0) } catch (_: Exception) {}
         Log.add("Auto-sync: said \"Turn on Wi-Fi\" to the camera")
     }
 
