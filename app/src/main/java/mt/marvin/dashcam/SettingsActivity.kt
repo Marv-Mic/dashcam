@@ -92,6 +92,18 @@ class SettingsActivity : Activity() {
         }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
         col.addView(w)
 
+        // Auto-sync with the car
+        col.addView(Ui.label(c, "AUTO-SYNC WITH THE CAR"))
+        val asc = card()
+        val carName = CarSync.carName(c)
+        asc.addView(Ui.text(c, if (carName != null) "On, using \"$carName\"" else "Off", 15f, bold = true))
+        asc.addView(Ui.text(c, "When your phone connects to the car's Bluetooth, the app quietly joins the dashcam, picks up new trips and where the car is, and lets go when you switch off. No footage, no mobile data needed.", 13f, R.color.muted).apply { setPadding(0, dp(6), 0, 0) })
+        asc.addView(Ui.button(c, if (carName != null) "Change car" else "Pick your car's Bluetooth", primary = carName == null) { pickCar() },
+            Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+        if (carName != null) asc.addView(Ui.button(c, "Turn off") { CarSync.setCar(c, null, null); recreate() },
+            Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        col.addView(asc)
+
         // Google Drive
         intent?.data?.getQueryParameter("u")?.let { u ->
             if (u.startsWith("https://script.google.com/")) { c.driveUrl = u; Ui.toast(c, "Google Drive connected") }
@@ -264,6 +276,61 @@ class SettingsActivity : Activity() {
     }
 
     /** Some settings only change while the camera isn't recording: pause it briefly, then resume. */
+    // ---------------------------------------------------------------- auto-sync car
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun pickCar() {
+        if (checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT), 11); return
+        }
+        val bt = getSystemService(android.bluetooth.BluetoothManager::class.java)?.adapter
+        val devs = bt?.bondedDevices?.toList()?.sortedBy { it.name ?: "" } ?: emptyList()
+        if (devs.isEmpty()) { Ui.toast(this, "No paired Bluetooth devices. Is Bluetooth on?"); return }
+        android.app.AlertDialog.Builder(this).setTitle("Which one is your car?")
+            .setItems(devs.map { it.name ?: it.address }.toTypedArray()) { _, i -> associate(devs[i].address, devs[i].name ?: devs[i].address) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    /** Pairs the car with the app in Android's eyes, so the app may sync in the background when it connects. */
+    private fun associate(addr: String, name: String) {
+        CarSync.setCar(this, addr, name)
+        val cdm = getSystemService(android.companion.CompanionDeviceManager::class.java)
+        if (cdm == null) { recreate(); return }
+        @Suppress("DEPRECATION")
+        if (cdm.associations.any { it.equals(addr, ignoreCase = true) }) { recreate(); return }
+        val req = android.companion.AssociationRequest.Builder()
+            .addDeviceFilter(android.companion.BluetoothDeviceFilter.Builder().setAddress(addr).build())
+            .setSingleDevice(true).build()
+        val done = { runOnUiThread { recreate() } }
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                cdm.associate(req, mainExecutor, object : android.companion.CompanionDeviceManager.Callback() {
+                    override fun onAssociationPending(sender: android.content.IntentSender) {
+                        startIntentSenderForResult(sender, 12, null, 0, 0, 0)
+                    }
+                    override fun onAssociationCreated(info: android.companion.AssociationInfo) { Log.add("Car linked for auto-sync"); done() }
+                    override fun onFailure(error: CharSequence?) { Log.add("Car link failed: $error"); Ui.toast(this@SettingsActivity, "Android didn't allow it: $error"); done() }
+                })
+            } else {
+                @Suppress("DEPRECATION")
+                cdm.associate(req, object : android.companion.CompanionDeviceManager.Callback() {
+                    @Deprecated("old API") override fun onDeviceFound(sender: android.content.IntentSender) { startIntentSenderForResult(sender, 12, null, 0, 0, 0) }
+                    override fun onFailure(error: CharSequence?) { Log.add("Car link failed: $error"); done() }
+                }, null)
+            }
+        } catch (e: Exception) { Log.add("Car link: $e"); done() }
+    }
+
+    override fun onActivityResult(req: Int, res: Int, data: android.content.Intent?) {
+        super.onActivityResult(req, res, data)
+        if (req == 12) recreate()
+    }
+
+    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
+        super.onRequestPermissionsResult(code, perms, res)
+        if (code == 11 && res.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) pickCar()
+    }
+
     /** Time zone (8212) and daylight saving (9323) like the phone, then date (3005) and time (3006) from the phone. */
     private fun fixTime(): Boolean {
         val zone = java.time.ZoneId.systemDefault()
