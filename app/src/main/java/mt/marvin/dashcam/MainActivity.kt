@@ -305,6 +305,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
 
     private fun refresh() = thread {
         Park.fromCamera(applicationContext)
+        if (CarSync.car(applicationContext) != null && Cam.status()[9227] == 0) Log.add("Voice control on for auto-sync -> ${Cam.set(9227, 1)}")
         val clips = try { Cam.list() } catch (_: Exception) { null }
         val free = Cam.freeBytes()
         runOnUiThread {

@@ -97,7 +97,7 @@ class SettingsActivity : Activity() {
         val asc = card()
         val carName = CarSync.carName(c)
         asc.addView(Ui.text(c, if (carName != null) "On, using \"$carName\"" else "Off", 15f, bold = true))
-        asc.addView(Ui.text(c, "When your phone connects to the car's Bluetooth, the app quietly joins the dashcam, picks up new trips and where the car is, and lets go when you switch off. No footage, no mobile data needed.", 13f, R.color.muted).apply { setPadding(0, dp(6), 0, 0) })
+        asc.addView(Ui.text(c, "When your phone connects to the car's Bluetooth, the phone says \"Turn on Wi-Fi\" through the car speakers (the camera's voice control), quietly joins the dashcam, picks up new trips and where the car is, and lets go when you switch off. No footage, no mobile data needed. Set it up once while connected to the camera, so voice control gets switched on.", 13f, R.color.muted).apply { setPadding(0, dp(6), 0, 0) })
         asc.addView(Ui.button(c, if (carName != null) "Change car" else "Pick your car's Bluetooth", primary = carName == null) { pickCar() },
             Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
         if (carName != null) asc.addView(Ui.button(c, "Turn off") { CarSync.setCar(c, null, null); recreate() },
@@ -294,6 +294,7 @@ class SettingsActivity : Activity() {
     /** Pairs the car with the app in Android's eyes, so the app may sync in the background when it connects. */
     private fun associate(addr: String, name: String) {
         CarSync.setCar(this, addr, name)
+        if (Cam.connected) thread { Log.add("Voice control on for auto-sync -> ${applySetting(9227, 1)}") }
         val cdm = getSystemService(android.companion.CompanionDeviceManager::class.java)
         if (cdm == null) { recreate(); return }
         @Suppress("DEPRECATION")

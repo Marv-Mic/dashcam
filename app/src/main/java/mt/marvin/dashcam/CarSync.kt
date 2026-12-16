@@ -53,11 +53,36 @@ class CarSyncService : Service(), Cam.Listener {
         if (!running) {
             running = true; driving = true
             Thread {
-                try { Cam.connect(applicationContext, this, quiet = false) } catch (e: Exception) { Log.add("Auto-sync connect: $e"); finish() }
+                try {
+                    // The camera switches its Wi-Fi off in parking mode and has no "Wi-Fi on at start" setting,
+                    // but it obeys voice commands: say "Turn on Wi-Fi" through the car speakers (Bluetooth audio).
+                    Thread.sleep(4000)
+                    say()
+                    Thread {
+                        Thread.sleep(20_000)
+                        if (running && !Cam.connected) { Log.add("Auto-sync: asking the camera again"); say() }
+                    }.start()
+                    Cam.connect(applicationContext, this, quiet = false)
+                } catch (e: Exception) { Log.add("Auto-sync connect: $e"); finish() }
             }.start()
         }
         return START_NOT_STICKY
     }
+
+    private var tts: android.speech.tts.TextToSpeech? = null
+
+    private fun say() {
+        val done = java.util.concurrent.CountDownLatch(1)
+        val t = tts ?: android.speech.tts.TextToSpeech(applicationContext) { done.countDown() }.also { tts = it }
+        done.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        t.language = java.util.Locale.UK
+        t.setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        t.speak("Turn on Wi-Fi", android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "wifi")
+        Log.add("Auto-sync: said \"Turn on Wi-Fi\" to the camera")
+    }
+
+    override fun onDestroy() { tts?.shutdown(); tts = null; super.onDestroy() }
 
     override fun onStatus(text: String) {}
     override fun onNeedWifiPanel() { Log.add("Auto-sync: camera Wi-Fi not known yet, connect once from the app"); finish() }
@@ -68,6 +93,8 @@ class CarSyncService : Service(), Cam.Listener {
         Log.add("Auto-sync: connected to the dashcam")
         Thread {
             try {
+                // Voice control must be on for next time.
+                if (Cam.status()[9227] == 0) Log.add("Auto-sync: voice control on -> ${Cam.set(9227, 1)}")
                 Park.fromCamera(applicationContext)
                 val clips = try { Cam.list() } catch (_: Exception) { null }
                 if (clips != null) { MainActivity.captures = Capture.group(clips); Trips.sync(applicationContext, clips) }
