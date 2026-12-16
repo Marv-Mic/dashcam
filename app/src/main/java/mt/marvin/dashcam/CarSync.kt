@@ -21,6 +21,35 @@ object CarSync {
     fun car(c: Context): String? = p(c).getString("addr", null)
     fun carName(c: Context): String? = p(c).getString("name", null)
     fun setCar(c: Context, addr: String?, name: String?) = p(c).edit().putString("addr", addr).putString("name", name).apply()
+
+
+    /** Says "Turn on Wi-Fi" for the camera's voice control, at 60% media volume at least. Blocks until done. */
+    fun say(c: Context) {
+        val done = java.util.concurrent.CountDownLatch(1)
+        val t = android.speech.tts.TextToSpeech(c.applicationContext) { done.countDown() }
+        done.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        t.language = java.util.Locale.UK
+        t.setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
+        // Phone media volume to 60% just for this, then back to what it was.
+        val am = c.getSystemService(android.media.AudioManager::class.java)
+        val stream = android.media.AudioManager.STREAM_MUSIC
+        val before = am.getStreamVolume(stream)
+        val target = (am.getStreamMaxVolume(stream) * 0.6).toInt()
+        val finished = java.util.concurrent.CountDownLatch(1)
+        t.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+            override fun onStart(id: String?) {}
+            override fun onDone(id: String?) { finished.countDown() }
+            @Deprecated("old API") override fun onError(id: String?) { finished.countDown() }
+        })
+        try { if (before < target) am.setStreamVolume(stream, target, 0) } catch (_: Exception) {}
+        t.speak("Turn on Wi-Fi", android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "wifi")
+        finished.await(8, java.util.concurrent.TimeUnit.SECONDS)
+        Thread.sleep(500)
+        try { if (before < target) am.setStreamVolume(stream, before, 0) } catch (_: Exception) {}
+        Thread { Thread.sleep(1000); t.shutdown() }.start()
+        Log.add("Auto-sync: said \"Turn on Wi-Fi\" to the camera")
+    }
 }
 
 class CarBluetooth : BroadcastReceiver() {
@@ -57,10 +86,10 @@ class CarSyncService : Service(), Cam.Listener {
                     // The camera switches its Wi-Fi off in parking mode and has no "Wi-Fi on at start" setting,
                     // but it obeys voice commands: say "Turn on Wi-Fi" through the car speakers (Bluetooth audio).
                     Thread.sleep(4000)
-                    say()
+                    CarSync.say(applicationContext)
                     Thread {
                         Thread.sleep(20_000)
-                        if (running && !Cam.connected) { Log.add("Auto-sync: asking the camera again"); say() }
+                        if (running && !Cam.connected) { Log.add("Auto-sync: asking the camera again"); CarSync.say(applicationContext) }
                     }.start()
                     Cam.connect(applicationContext, this, quiet = false)
                 } catch (e: Exception) { Log.add("Auto-sync connect: $e"); finish() }
@@ -69,35 +98,6 @@ class CarSyncService : Service(), Cam.Listener {
         return START_NOT_STICKY
     }
 
-    private var tts: android.speech.tts.TextToSpeech? = null
-
-    private fun say() {
-        val done = java.util.concurrent.CountDownLatch(1)
-        val t = tts ?: android.speech.tts.TextToSpeech(applicationContext) { done.countDown() }.also { tts = it }
-        done.await(5, java.util.concurrent.TimeUnit.SECONDS)
-        t.language = java.util.Locale.UK
-        t.setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
-        // Phone media volume to 60% just for this, then back to what it was.
-        val am = getSystemService(android.media.AudioManager::class.java)
-        val stream = android.media.AudioManager.STREAM_MUSIC
-        val before = am.getStreamVolume(stream)
-        val target = (am.getStreamMaxVolume(stream) * 0.6).toInt()
-        val finished = java.util.concurrent.CountDownLatch(1)
-        t.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
-            override fun onStart(id: String?) {}
-            override fun onDone(id: String?) { finished.countDown() }
-            @Deprecated("old API") override fun onError(id: String?) { finished.countDown() }
-        })
-        try { if (before < target) am.setStreamVolume(stream, target, 0) } catch (_: Exception) {}
-        t.speak("Turn on Wi-Fi", android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "wifi")
-        finished.await(8, java.util.concurrent.TimeUnit.SECONDS)
-        Thread.sleep(500)
-        try { if (before < target) am.setStreamVolume(stream, before, 0) } catch (_: Exception) {}
-        Log.add("Auto-sync: said \"Turn on Wi-Fi\" to the camera")
-    }
-
-    override fun onDestroy() { tts?.shutdown(); tts = null; super.onDestroy() }
 
     override fun onStatus(text: String) {}
     override fun onNeedWifiPanel() { Log.add("Auto-sync: camera Wi-Fi not known yet, connect once from the app"); finish() }
