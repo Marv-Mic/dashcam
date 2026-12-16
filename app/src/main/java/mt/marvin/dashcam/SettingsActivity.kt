@@ -180,6 +180,19 @@ class SettingsActivity : Activity() {
                     camBox.addView(Ui.text(this, "Made for the A329S. Your ${Cam.model} may name some options differently.", 13f, R.color.muted).apply { setPadding(dp(4), 0, 0, dp(8)) })
                 }
                 camBox.addView(card().apply {
+                    addView(Ui.text(this@SettingsActivity, "Camera clock", 15f, bold = true))
+                    addView(Ui.text(this@SettingsActivity, "Sets the camera's time zone and daylight saving to match your phone, then sets its clock to your phone's time.", 13f, R.color.muted).apply { setPadding(0, dp(4), 0, dp(10)) })
+                    val b = Ui.button(this@SettingsActivity, "Fix the time", primary = true) {}
+                    b.setOnClickListener {
+                        b.text = "Fixing…"
+                        thread {
+                            val ok = fixTime()
+                            runOnUiThread { b.text = if (ok) "Done, camera time matches your phone" else "Didn't fully apply, try again"; loadCamera() }
+                        }
+                    }
+                    addView(b)
+                }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) })
+                camBox.addView(card().apply {
                     addView(Ui.text(this@SettingsActivity, "Parking without the door-slam nagging", 15f, bold = true))
                     addView(Ui.text(this@SettingsActivity, "Keeps parking mode on. Sets impact sensitivity when parked to Low, waits 90 s after you switch off, and stops the \"impact detected\" announcement when you come back.", 13f, R.color.muted).apply { setPadding(0, dp(4), 0, dp(10)) })
                     val b = Ui.button(this@SettingsActivity, "Apply", primary = true) {}
@@ -251,6 +264,30 @@ class SettingsActivity : Activity() {
     }
 
     /** Some settings only change while the camera isn't recording: pause it briefly, then resume. */
+    /** Time zone (8212) and daylight saving (9323) like the phone, then date (3005) and time (3006) from the phone. */
+    private fun fixTime(): Boolean {
+        val zone = java.time.ZoneId.systemDefault()
+        val now = java.time.Instant.now()
+        val std = zone.rules.getStandardOffset(now).totalSeconds
+        val label = "GMT" + (if (std < 0) "-" else "+") + (Math.abs(std) / 3600) + (if (Math.abs(std) % 3600 != 0) ":%02d".format(Math.abs(std) % 3600 / 60) else "")
+        val zoneIdx = Settings.groups.flatMap { it.items }.firstOrNull { it.cmd == 8212 }?.options?.firstOrNull { it.second == label }?.first
+        val dst = if (zone.rules.isDaylightSavings(now)) 1 else 0
+        var ok = true
+        if (zoneIdx != null) ok = applySetting(8212, zoneIdx) && ok else Log.add("Time zone $label not in the camera's list")
+        ok = applySetting(9323, dst) && ok
+        try {
+            Cam.cmd(2001, par = 0)
+            Thread.sleep(800)
+            val t = java.time.LocalDateTime.now()
+            Cam.cmd(3005, str = t.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd")))
+            Cam.cmd(3006, str = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")))
+        } catch (e: Exception) { Log.add("Setting the camera clock failed: $e"); ok = false } finally {
+            try { Cam.cmd(2001, par = 1) } catch (_: Exception) {}
+        }
+        Log.add("Camera time: zone $label, daylight saving $dst, clock set -> ${if (ok) "ok" else "partly"}")
+        return ok
+    }
+
     private fun applySetting(cmd: Int, value: Int): Boolean {
         if (Cam.set(cmd, value)) return true
         if (cmd !in Settings.RECORD_GATED) return false
