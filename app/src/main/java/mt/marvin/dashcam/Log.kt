@@ -19,7 +19,7 @@ object Log {
     @Synchronized fun text() = lines.joinToString("\n")
 
     /** Calls each part of the camera interface and writes down what came back. */
-    fun runTest(): String {
+    fun runTest(full: Boolean = false): String {
         val r = StringBuilder()
         fun line(ok: Boolean?, s: String) { r.append(when (ok) { true -> "✓ "; false -> "✗ "; null -> "· " }).append(s).append('\n') }
         line(null, "Phone: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
@@ -64,11 +64,12 @@ object Log {
             }
         }
         step("Live view address") { Cam.cmd(2019).replace(Regex("\\s+"), " ") }
-        r.append("\nFULL CAMERA DUMP\n")
+        if (full) r.append("\nFULL CAMERA DUMP\n")
         val known = Settings.groups.flatMap { it.items }.associateBy { it.cmd }
         val values = try { Cam.status() } catch (_: Exception) { emptyMap() }
         val unknown = values.keys.filter { it !in known && it !in Settings.NOT_SETTINGS }.sorted()
         r.append("In the app: ${values.keys.count { it in known }}. Not mapped yet: ${unknown.joinToString(" ") { "$it=${values[it]}" }}\n")
+        if (full) {
         fun section(title: String, max: Int = 6000, f: () -> String) {
             val body = try { f() } catch (e: Exception) { "failed: ${e.javaClass.simpleName} ${e.message}" }
             r.append("\n[$title] ").append(hide(body.replace(Regex("[ \\t\\r\\n]+"), " ")).take(max)).append('\n')
@@ -136,12 +137,13 @@ object Log {
             s2.connect(java.net.InetSocketAddress(Cam.host, 8192), 2000)
             s2.close(); "open"
         }
+        }
 
         step("Settings") {
             val s = Cam.status()
             val known = Settings.groups.flatMap { it.items }.map { it.cmd }.toSet()
-            "${s.size} values, ${s.keys.count { it in known }} shown in the app. Raw: " +
-                s.entries.joinToString(" ") { "${it.key}=${it.value}" }
+            "${s.size} values, ${s.keys.count { it in known }} shown in the app" +
+                if (full) ". Raw: " + s.entries.joinToString(" ") { "${it.key}=${it.value}" } else ""
         }
         return r.toString()
     }

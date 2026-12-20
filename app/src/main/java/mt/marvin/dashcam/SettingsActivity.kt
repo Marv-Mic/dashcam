@@ -58,7 +58,7 @@ class SettingsActivity : Activity() {
         val t = card()
         t.addView(Ui.text(c, "Checks each thing the app asks the camera for. If something doesn't work, share the report with me.", 14f, R.color.muted))
         val tr = Ui.row(c)
-        tr.addView(Ui.button(c, "Run test", primary = true) { runTest() }, Ui.lp(0, WRAP_CONTENT, 1f, dp(10)))
+        tr.addView(Ui.button(c, "Run test", primary = true) { runTest() }.apply { setOnLongClickListener { runTest(true); true } }, Ui.lp(0, WRAP_CONTENT, 1f, dp(10)))
         shareBtn = Ui.button(c, "Share report") { Log.share(c, lastTest.ifEmpty { "(test not run)" }) }
         tr.addView(shareBtn, Ui.lp(0, WRAP_CONTENT, 1f))
         t.addView(tr, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
@@ -372,11 +372,11 @@ class SettingsActivity : Activity() {
 
     // ---------------------------------------------------------------- test + update
 
-    private fun runTest() {
+    private fun runTest(full: Boolean = false) {
         testOut.visibility = View.VISIBLE
         testOut.text = "Testing…"
         thread {
-            val out = Log.runTest()
+            val out = Log.runTest(full)
             lastTest = out
             runOnUiThread { testOut.text = out }
         }
