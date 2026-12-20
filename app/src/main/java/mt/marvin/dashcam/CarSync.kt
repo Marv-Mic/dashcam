@@ -85,11 +85,17 @@ class CarSyncService : Service(), Cam.Listener {
                 try {
                     // The camera switches its Wi-Fi off in parking mode and has no "Wi-Fi on at start" setting,
                     // but it obeys voice commands: say "Turn on Wi-Fi" through the car speakers (Bluetooth audio).
-                    Thread.sleep(4000)
+                    // Wait for the camera to boot (and other gadgets' start-up chimes) before speaking,
+                    // then repeat the phrase every 20 s, up to 4 times, until the Wi-Fi joins.
+                    Thread.sleep(18_000)
+                    if (!running) return@Thread
                     CarSync.say(applicationContext)
                     Thread {
-                        Thread.sleep(20_000)
-                        if (running && !Cam.connected) { Log.add("Auto-sync: asking the camera again"); CarSync.say(applicationContext) }
+                        for (n in 2..4) {
+                            Thread.sleep(20_000)
+                            if (!running || Cam.connected) break
+                            Log.add("Auto-sync: asking the camera again ($n/4)"); CarSync.say(applicationContext)
+                        }
                     }.start()
                     Cam.connect(applicationContext, this, quiet = false)
                 } catch (e: Exception) { Log.add("Auto-sync connect: $e"); finish() }
