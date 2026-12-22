@@ -9,11 +9,25 @@ import java.time.format.DateTimeFormatter
 /** A short record of what the camera said, so a problem in the car can be shared and fixed later. */
 object Log {
     private val lines = ArrayDeque<String>()
-    private val fmt = DateTimeFormatter.ofPattern("HH:mm:ss")
+    private val fmt = DateTimeFormatter.ofPattern("d MMM HH:mm:ss")
+
+    private var file: java.io.File? = null
+
+    /** Keeps the record on the phone, so what happened during a drive is still there after Android closes the app. */
+    @Synchronized fun open(c: Context) {
+        val f = java.io.File(c.filesDir, "log.txt")
+        try {
+            if (f.exists()) lines.addAll(f.readLines().takeLast(200))
+            f.writeText(lines.joinToString("") { "$it\n" })
+        } catch (_: Exception) {}
+        file = f
+    }
 
     @Synchronized fun add(s: String) {
-        lines.addLast("${LocalDateTime.now().format(fmt)} $s")
+        val line = "${LocalDateTime.now().format(fmt)} $s".replace('\n', ' ')
+        lines.addLast(line)
         while (lines.size > 300) lines.removeFirst()
+        try { file?.appendText("$line\n") } catch (_: Exception) {}
     }
 
     @Synchronized fun text() = lines.joinToString("\n")
