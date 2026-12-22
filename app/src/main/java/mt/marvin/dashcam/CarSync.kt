@@ -9,7 +9,18 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.media.MediaPlayer
 import android.os.IBinder
+import android.os.PowerManager
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Auto-sync: when the phone connects to the car's Bluetooth, quietly join the dashcam's Wi-Fi, pull new trips
@@ -23,32 +34,63 @@ object CarSync {
     fun setCar(c: Context, addr: String?, name: String?) = p(c).edit().putString("addr", addr).putString("name", name).apply()
 
 
-    /** Says "Turn on Wi-Fi" for the camera's voice control, at 60% media volume at least. Blocks until done. */
-    fun say(c: Context) {
-        val done = java.util.concurrent.CountDownLatch(1)
-        val t = android.speech.tts.TextToSpeech(c.applicationContext) { done.countDown() }
-        done.await(5, java.util.concurrent.TimeUnit.SECONDS)
-        t.language = java.util.Locale.UK
-        t.setAudioAttributes(android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_MEDIA)
-            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build())
-        // Phone media volume to 60% just for this, then back to what it was.
-        val am = c.getSystemService(android.media.AudioManager::class.java)
-        val stream = android.media.AudioManager.STREAM_MUSIC
+    /**
+     * Says "Turn on Wi-Fi" for the camera's voice control, at 60% volume at least. Blocks until done.
+     * [phone] = out of the phone's own speaker (heard whatever the car stereo is playing), otherwise wherever
+     * media plays, which is the car's speakers when it's on Bluetooth audio.
+     */
+    @Synchronized fun say(c: Context, phone: Boolean = true) {
+        val am = c.getSystemService(AudioManager::class.java)
+        val file = java.io.File(c.cacheDir, "wifi.wav")
+        if (!synthesize(c, file)) return
+        // Media volume is kept per output, so the phone's speaker uses the alarm volume instead.
+        val stream = if (phone) AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
         val before = am.getStreamVolume(stream)
         val target = (am.getStreamMaxVolume(stream) * 0.6).toInt()
-        val finished = java.util.concurrent.CountDownLatch(1)
-        t.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
-            override fun onStart(id: String?) {}
-            override fun onDone(id: String?) { finished.countDown() }
-            @Deprecated("old API") override fun onError(id: String?) { finished.countDown() }
-        })
-        try { if (before < target) am.setStreamVolume(stream, target, 0) } catch (_: Exception) {}
-        t.speak("Turn on Wi-Fi", android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "wifi")
-        finished.await(8, java.util.concurrent.TimeUnit.SECONDS)
-        Thread.sleep(500)
-        try { if (before < target) am.setStreamVolume(stream, before, 0) } catch (_: Exception) {}
-        Thread { Thread.sleep(1000); t.shutdown() }.start()
-        Log.add("Auto-sync: said \"Turn on Wi-Fi\" to the camera")
+        val finished = CountDownLatch(1)
+        val player = MediaPlayer()
+        try {
+            player.setAudioAttributes(AudioAttributes.Builder()
+                .setUsage(if (phone) AudioAttributes.USAGE_ALARM else AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            player.setDataSource(file.path)
+            if (phone) am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }?.let { player.setPreferredDevice(it) }
+            player.setOnCompletionListener { finished.countDown() }
+            player.setOnErrorListener { _, _, _ -> finished.countDown(); true }
+            player.prepare()
+            if (before < target) am.setStreamVolume(stream, target, 0)
+            player.start()
+            val ended = finished.await(8, TimeUnit.SECONDS)
+            Log.add("Auto-sync: said \"Turn on Wi-Fi\" from the ${if (phone) "phone" else "car/media output"}${if (ended) "" else " (didn't finish)"}")
+        } catch (e: Exception) { Log.add("Auto-sync: couldn't play the phrase: $e") }
+        finally {
+            player.release()
+            try { if (before < target) am.setStreamVolume(stream, before, 0) } catch (_: Exception) {}
+        }
+    }
+
+    private fun synthesize(c: Context, file: java.io.File): Boolean {
+        val ready = CountDownLatch(1)
+        val status = AtomicInteger(TextToSpeech.ERROR)
+        val t = TextToSpeech(c.applicationContext) { status.set(it); ready.countDown() }
+        try {
+            if (!ready.await(15, TimeUnit.SECONDS) || status.get() != TextToSpeech.SUCCESS) {
+                Log.add("Auto-sync: the phone's voice didn't start"); return false
+            }
+            t.language = java.util.Locale.UK
+            val made = CountDownLatch(1)
+            val ok = AtomicBoolean(false)
+            t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(id: String?) {}
+                override fun onDone(id: String?) { ok.set(true); made.countDown() }
+                @Deprecated("old API") override fun onError(id: String?) { made.countDown() }
+            })
+            t.synthesizeToFile("Turn on Wi-Fi", null, file, "wifi")
+            made.await(15, TimeUnit.SECONDS)
+            if (!ok.get()) Log.add("Auto-sync: the phone's voice couldn't make the phrase")
+            return ok.get()
+        } finally { t.shutdown() }
     }
 }
 
@@ -69,6 +111,8 @@ class CarBluetooth : BroadcastReceiver() {
 class CarSyncService : Service(), Cam.Listener {
     companion object { @Volatile var running = false }
     @Volatile private var driving = false
+    @Volatile private var drive = 0 // counts Bluetooth connects, so a brief drop can't leave two sets of retries
+    private var awake: PowerManager.WakeLock? = null
 
     override fun onBind(i: Intent?): IBinder? = null
 
@@ -81,20 +125,28 @@ class CarSyncService : Service(), Cam.Listener {
         if (i?.action == "off") { finish(); return START_NOT_STICKY }
         if (!running) {
             running = true; driving = true
+            val me = ++drive
+            // With the screen off the phone would doze through the waits below, and nothing would be said.
+            if (awake == null) awake = getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mazda2:carsync").apply { setReferenceCounted(false) }
+            awake?.acquire(4 * 3600_000L)
+            Log.add("Auto-sync: started, giving the camera time to boot")
             Thread {
                 try {
                     // The camera switches its Wi-Fi off in parking mode and has no "Wi-Fi on at start" setting,
                     // but it obeys voice commands: say "Turn on Wi-Fi" through the car speakers (Bluetooth audio).
                     // Wait for the camera to boot (and other gadgets' start-up chimes) before speaking,
-                    // then repeat the phrase every 20 s, up to 4 times, until the Wi-Fi joins.
-                    Thread.sleep(18_000)
-                    if (!running) return@Thread
-                    CarSync.say(applicationContext)
+                    // then repeat the phrase every 15 s, up to 5 times, until the Wi-Fi joins.
+                    // Tries alternate between the phone's speaker and the car's, as the stereo may be on the radio.
+                    Thread.sleep(12_000)
+                    if (!running || me != drive) return@Thread
+                    CarSync.say(applicationContext, phone = true)
                     Thread {
-                        for (n in 2..4) {
-                            Thread.sleep(20_000)
-                            if (!running || Cam.connected) break
-                            Log.add("Auto-sync: asking the camera again ($n/4)"); CarSync.say(applicationContext)
+                        for (n in 2..5) {
+                            Thread.sleep(15_000)
+                            if (!running || me != drive || Cam.connected) break
+                            Log.add("Auto-sync: asking the camera again ($n/5)")
+                            CarSync.say(applicationContext, phone = n % 2 == 1)
                         }
                     }.start()
                     Cam.connect(applicationContext, this, quiet = false)
@@ -104,6 +156,8 @@ class CarSyncService : Service(), Cam.Listener {
         return START_NOT_STICKY
     }
 
+
+    override fun onDestroy() { awake?.let { if (it.isHeld) it.release() }; super.onDestroy() }
 
     override fun onStatus(text: String) {}
     override fun onNeedWifiPanel() { Log.add("Auto-sync: camera Wi-Fi not known yet, connect once from the app"); finish() }
@@ -137,8 +191,10 @@ class CarSyncService : Service(), Cam.Listener {
             // Let a trip sync in progress finish its current clip, then let go of the camera (unless you're saving clips).
             var waited = 0
             while (Trips.syncing && waited < 20) { Thread.sleep(500); waited++ }
+            if (running) return@Thread // the car reconnected meanwhile: leave the new sync alone
             if (!SaveService.running) Cam.release(applicationContext)
             Log.add("Auto-sync: done")
+            awake?.let { if (it.isHeld) it.release() }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }.start()
