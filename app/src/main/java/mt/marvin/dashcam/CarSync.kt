@@ -112,6 +112,8 @@ class CarSyncService : Service(), Cam.Listener {
     companion object { @Volatile var running = false }
     @Volatile private var driving = false
     @Volatile private var drive = 0 // counts Bluetooth connects, so a brief drop can't leave two sets of retries
+    @Volatile private var wasConnected = false
+    @Volatile private var rejoins = 0
     private var awake: PowerManager.WakeLock? = null
 
     override fun onBind(i: Intent?): IBinder? = null
@@ -126,6 +128,7 @@ class CarSyncService : Service(), Cam.Listener {
         if (!running) {
             running = true; driving = true
             val me = ++drive
+            wasConnected = false; rejoins = 0
             // With the screen off the phone would doze through the waits below, and nothing would be said.
             if (awake == null) awake = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mazda2:carsync").apply { setReferenceCounted(false) }
@@ -162,25 +165,77 @@ class CarSyncService : Service(), Cam.Listener {
     override fun onStatus(text: String) {}
     override fun onNeedWifiPanel() { Log.add("Auto-sync: camera Wi-Fi not known yet, connect once from the app"); finish() }
     override fun onIdle() = finish()
-    override fun onFailed(text: String) { Log.add("Auto-sync: $text"); finish() }
+    override fun onFailed(text: String) {
+        Log.add("Auto-sync: $text")
+        // Lost the camera mid-drive: join again, so the rest of the drive is logged too.
+        if (!driving || !wasConnected || rejoins >= 3) { finish(); return }
+        rejoins++
+        val me = drive
+        Thread {
+            Thread.sleep(10_000)
+            if (!driving || me != drive) return@Thread
+            Log.add("Auto-sync: rejoining the camera ($rejoins/3)")
+            try { Cam.connect(applicationContext, this, quiet = false) } catch (e: Exception) { Log.add("Auto-sync connect: $e"); finish() }
+        }.start()
+    }
 
     override fun onConnected() {
         Log.add("Auto-sync: connected to the dashcam")
+        val me = drive
+        wasConnected = true
         Thread {
             try {
                 // Voice control must be on for next time.
-                if (Cam.status()[9227] == 0) Log.add("Auto-sync: voice control on -> ${Cam.set(9227, 1)}")
+                try { if (Cam.status()[9227] == 0) Log.add("Auto-sync: voice control on -> ${Cam.set(9227, 1)}") }
+                catch (e: Exception) { Log.add("Auto-sync: couldn't check voice control: $e") }
                 Park.fromCamera(applicationContext)
                 val clips = try { Cam.list() } catch (_: Exception) { null }
                 if (clips != null) { MainActivity.captures = Capture.group(clips); Trips.sync(applicationContext, clips) }
-                // Keep the car's position fresh while driving (one small request a minute), so the last one is where you parked.
-                while (driving && Cam.connected) {
-                    Thread.sleep(60_000)
-                    if (driving) Park.fromCamera(applicationContext)
-                }
+                logDrive(me)
             } catch (e: Exception) { Log.add("Auto-sync stopped: $e") }
-            finish()
+            // A dropped Wi-Fi is handled by onFailed; a newer drive looks after itself.
+            if (me == drive && Cam.connected) finish()
         }.start()
+    }
+
+    /**
+     * Logs the route as you drive, one small position request every 5 s. The clips can't give us this drive:
+     * the last ones are still being recorded when you park, and then the camera's Wi-Fi is gone.
+     */
+    private fun logDrive(me: Int) {
+        var last: Gps.Point? = null   // last reading
+        var kept: Gps.Point? = null   // last one written down
+        var parkedAt = 0L
+        var voltsAt = 0L
+        var count = 0
+        var misses = 0
+        try {
+            while (driving && me == drive && Cam.connected) {
+                val p = try { Park.here() } catch (_: Exception) { null }
+                if (p == null) misses++
+                else {
+                    val before = last
+                    val secs = if (before == null) 0L else p.epoch - before.epoch
+                    val kmh = if (before == null || secs <= 0) 0f else (Gps.dist(before, p) / secs * 3.6).toFloat()
+                    if (kmh < 250) {
+                        val now = Gps.Point(p.epoch, p.lat, p.lon, kmh)
+                        val k = kept
+                        if (k == null || Gps.dist(k, now) > 15 || now.epoch - k.epoch >= 60) {
+                            Trips.addLive(applicationContext, now); kept = now; count++
+                        }
+                        if (now.epoch - parkedAt >= 60) { Park.update(applicationContext, now); parkedAt = now.epoch }
+                    }
+                    last = p
+                }
+                val t = System.currentTimeMillis()
+                if (t - voltsAt >= 60_000) { Battery.read(applicationContext); voltsAt = t }
+                Thread.sleep(5_000)
+            }
+        } finally {
+            last?.let { Park.update(applicationContext, it) }
+            Log.add("Auto-sync: logged $count positions live ($misses readings without one)")
+            Trips.onChange?.invoke()
+        }
     }
 
     @Synchronized private fun finish() {

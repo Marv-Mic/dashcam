@@ -224,16 +224,16 @@ object Cam {
         return con
     }
 
-    fun get(pathAndQuery: String, timeoutMs: Int = 10000): String = lock.withLock {
+    fun get(pathAndQuery: String, timeoutMs: Int = 10000, quiet: Boolean = false): String = lock.withLock {
         try {
             val con = open(pathAndQuery, timeoutMs)
             try {
                 val body = con.inputStream.bufferedReader().use { it.readText() }
-                Log.add("GET $pathAndQuery -> ${con.responseCode}, ${body.length} chars: ${body.take(160).replace(Regex("\\s+"), " ")}")
+                if (!quiet) Log.add("GET $pathAndQuery -> ${con.responseCode}, ${body.length} chars: ${body.take(160).replace(Regex("\\s+"), " ")}")
                 body
             } finally { con.disconnect() }
         } catch (e: Exception) {
-            Log.add("GET $pathAndQuery failed: ${e.javaClass.simpleName} ${e.message}")
+            if (!quiet) Log.add("GET $pathAndQuery failed: ${e.javaClass.simpleName} ${e.message}")
             throw e
         }
     }

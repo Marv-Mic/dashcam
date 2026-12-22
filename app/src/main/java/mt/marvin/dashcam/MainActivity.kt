@@ -44,6 +44,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
     private lateinit var mainBtn: TextView
     private lateinit var parkTile: Pair<View, Pair<TextView, TextView>>
     private lateinit var fuelTile: Pair<View, Pair<TextView, TextView>>
+    private lateinit var batteryRow: TextView
     private lateinit var tripTile: Pair<View, Pair<TextView, TextView>>
     private lateinit var chips: List<TextView>
     private lateinit var list: ListView
@@ -111,6 +112,13 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         tiles.addView(fuelTile.first, Ui.lp(0, WRAP_CONTENT, 1f, dp(10)))
         tiles.addView(tripTile.first, Ui.lp(0, WRAP_CONTENT, 1f))
         top.addView(tiles, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
+        batteryRow = Ui.text(c, "", 14f, bold = true).apply {
+            background = Ui.round(c, R.color.card, 22)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            isClickable = true
+            setOnClickListener { startActivity(Intent(c, BatteryActivity::class.java)) }
+        }
+        top.addView(batteryRow, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
 
         // Clips heading with the filter segments.
         val clipsHead = Ui.row(c).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(22), 0, dp(6)) }
@@ -201,7 +209,8 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
 
     override fun onDestroy() {
         super.onDestroy()
-        if (isFinishing && !SaveService.running) Cam.release(applicationContext)
+        // Auto-sync keeps logging the drive after the app is closed.
+        if (isFinishing && !SaveService.running && !CarSyncService.running) Cam.release(applicationContext)
     }
 
     // ---------------------------------------------------------------- connection
@@ -253,8 +262,15 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
 
     private fun showPark() = showTiles()
 
+    private fun showBattery() {
+        val b = Battery.all(this).lastOrNull()
+        batteryRow.text = if (b == null) "Car battery · no readings yet" else "Car battery %.1f V · %s".format(b.volts, Battery.meaning(b.volts))
+        batteryRow.setTextColor(getColor(if (b != null && b.volts < 12f) R.color.lock else R.color.fg))
+    }
+
     /** Fills the Parked / Fuel / This week tiles. Cheap: reads small local files only. */
     private fun showTiles() {
+        showBattery()
         val spot = Park.get(this)
         if (spot != null) {
             val t = java.time.Instant.ofEpochSecond(spot.epoch).atZone(java.time.ZoneId.systemDefault())
@@ -305,6 +321,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
 
     private fun refresh() = thread {
         Park.fromCamera(applicationContext)
+        Battery.read(applicationContext)
         if (CarSync.car(applicationContext) != null && Cam.status()[9227] == 0) Log.add("Voice control on for auto-sync -> ${Cam.set(9227, 1)}")
         val clips = try { Cam.list() } catch (_: Exception) { null }
         val free = Cam.freeBytes()
