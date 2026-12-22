@@ -30,8 +30,49 @@ object Trips {
         return all(c).filter { it.epoch in a..b }
     }
 
+    /** Every position we have: the clips' own GPS, plus what was logged live for drives whose clips aren't read yet. */
     @Synchronized fun all(c: Context): List<Gps.Point> {
-        val f = file(c)
+        val clips = load(file(c))
+        val live = load(liveFile(c))
+        if (live.isEmpty()) return clips
+        return (clips + fillIn(clips, live)).sortedBy { it.epoch }.distinctBy { it.epoch }
+    }
+
+    /**
+     * The live points that no clip covers. Clip times come from the camera and live ones from the phone, so if a
+     * drive's route matches the clips a whole number of hours apart, the live points are moved onto the clips' time.
+     */
+    internal fun fillIn(clips: List<Gps.Point>, live: List<Gps.Point>): List<Gps.Point> {
+        val byTime = java.util.TreeMap<Long, Gps.Point>()
+        for (p in clips) byTime[p.epoch] = p
+        fun near(t: Long, s: Long) = listOfNotNull(byTime.floorEntry(t), byTime.ceilingEntry(t))
+            .minByOrNull { kotlin.math.abs(it.key - t) }?.takeIf { kotlin.math.abs(it.key - t) <= s }?.value
+        val out = ArrayList<Gps.Point>()
+        for (drive in split(live)) {
+            val best = listOf(0L, 1L, -1L, 2L, -2L).map { it * 3600 }
+                .maxByOrNull { h -> drive.count { p -> near(p.epoch + h, 5)?.let { Gps.dist(it, p) < 200 } == true } } ?: 0L
+            for (p in drive) if (near(p.epoch + best, 15) == null) out += Gps.Point(p.epoch + best, p.lat, p.lon, p.kmh)
+        }
+        return out
+    }
+
+    private fun split(pts: List<Gps.Point>): List<List<Gps.Point>> {
+        val out = ArrayList<List<Gps.Point>>()
+        var cur = ArrayList<Gps.Point>()
+        for (p in pts) {
+            if (cur.isNotEmpty() && p.epoch - cur.last().epoch > 600) { out += cur; cur = ArrayList() }
+            cur += p
+        }
+        if (cur.isNotEmpty()) out += cur
+        return out
+    }
+
+    private fun liveFile(c: Context) = File(c.filesDir, "live.csv")
+
+    /** One position logged while driving. */
+    @Synchronized fun addLive(c: Context, p: Gps.Point) = write(liveFile(c), listOf(p))
+
+    private fun load(f: File): List<Gps.Point> {
         if (!f.exists()) return emptyList()
         return f.readLines().mapNotNull { l ->
             val p = l.split(',')
@@ -39,20 +80,15 @@ object Trips {
         }.sortedBy { it.epoch }.distinctBy { it.epoch }
     }
 
-    @Synchronized private fun append(c: Context, pts: List<Gps.Point>) {
-        file(c).appendText(pts.joinToString("") { "${it.epoch},${"%.6f".format(java.util.Locale.US, it.lat)},${"%.6f".format(java.util.Locale.US, it.lon)},${"%.0f".format(java.util.Locale.US, it.kmh)}\n" })
+    @Synchronized private fun append(c: Context, pts: List<Gps.Point>) = write(file(c), pts)
+
+    private fun write(f: File, pts: List<Gps.Point>) {
+        f.appendText(pts.joinToString("") { "${it.epoch},${"%.6f".format(java.util.Locale.US, it.lat)},${"%.6f".format(java.util.Locale.US, it.lon)},${"%.0f".format(java.util.Locale.US, it.kmh)}\n" })
     }
 
     /** Group points into drives: a gap of more than 10 minutes starts a new trip. */
     fun trips(c: Context): List<Trip> {
-        val out = ArrayList<Trip>()
-        var cur = ArrayList<Gps.Point>()
-        for (p in all(c)) {
-            if (cur.isNotEmpty() && p.epoch - cur.last().epoch > 600) { out += Trip(cur); cur = ArrayList() }
-            cur += p
-        }
-        if (cur.isNotEmpty()) out += Trip(cur)
-        return out.filter { it.points.size >= 3 && it.km >= 0.3 }.reversed()
+        return split(all(c)).map { Trip(it) }.filter { it.points.size >= 3 && it.km >= 0.3 }.reversed()
     }
 
     /** Runs in the background after the clip list loads. Oldest clips first, as the camera overwrites those next. */
@@ -85,7 +121,7 @@ object Trips {
         }.start()
     }
 
-    fun sizeBytes(c: Context) = file(c).let { if (it.exists()) it.length() else 0L }
+    fun sizeBytes(c: Context) = file(c).length() + liveFile(c).length()
     /** Everything is kept; the home screen warns past this size. */
     const val WARN_BYTES = 1L shl 30
 }

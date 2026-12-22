@@ -43,6 +43,15 @@ object Park {
         } catch (_: Exception) {}
     }
 
+    /** Where the car is right now, timed by the phone's clock; null without a GPS fix. */
+    fun here(): Gps.Point? {
+        val r = Cam.get("/?custom=1&cmd=8058", 5000, quiet = true)
+        val lat = Cam.tag(r, "lat")?.toDoubleOrNull() ?: return null
+        val lon = Cam.tag(r, "lng")?.toDoubleOrNull() ?: return null
+        if (lat == 0.0 && lon == 0.0) return null
+        return Gps.Point(System.currentTimeMillis() / 1000, lat, lon, 0f)
+    }
+
     /** Opens walking directions to the car in Google Maps (or any maps app). */
     fun directions(c: Context): Boolean {
         val s = get(c) ?: return false

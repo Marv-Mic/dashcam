@@ -62,6 +62,10 @@
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" />
 
         <activity
+            android:name=".BatteryActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".FuelActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
