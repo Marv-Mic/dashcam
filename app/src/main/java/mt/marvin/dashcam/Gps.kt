@@ -12,7 +12,7 @@ object Gps {
     class Point(val epoch: Long, val lat: Double, val lon: Double, val kmh: Float)
 
     /** [every] = keep one point in N seconds (fewer requests; 3 s is plenty for a route line). */
-    fun read(path: String, every: Int = 3): List<Point>? {
+    fun read(path: String, every: Int = 3, quiet: Boolean = false): List<Point>? {
         val head = range(path, 0, 65535) ?: return null // couldn't reach the camera: try again next time
         val table = gpsTable(head)
         if (table == null) { Log.add("GPS $path: no gps index in the first ${head.size} bytes (boxes: ${boxes(head)})"); return emptyList() }
@@ -28,7 +28,7 @@ object Gps {
             if (pt != null) out += pt
             else if (!logged) { logged = true; Log.add("GPS $path: record at $pos ($size bytes) has no fix: ${rec.take(96).joinToString("") { "%02x".format(it) }}") }
         }
-        Log.add("GPS $path: ${table.size} records, ${out.size} positions kept")
+        if (!quiet) Log.add("GPS $path: ${table.size} records, ${out.size} positions kept")
         return filter(out)
     }
 

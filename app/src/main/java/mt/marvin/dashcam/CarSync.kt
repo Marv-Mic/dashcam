@@ -39,10 +39,10 @@ object CarSync {
      * [phone] = out of the phone's own speaker (heard whatever the car stereo is playing), otherwise wherever
      * media plays, which is the car's speakers when it's on Bluetooth audio.
      */
-    @Synchronized fun say(c: Context, phone: Boolean = true) {
+    @Synchronized fun say(c: Context, phone: Boolean = true, needed: () -> Boolean = { true }) {
         val am = c.getSystemService(AudioManager::class.java)
         val file = java.io.File(c.cacheDir, "wifi.wav")
-        if (!synthesize(c, file)) return
+        if (!synthesize(c, file) || !needed()) return
         // Media volume is kept per output, so the phone's speaker uses the alarm volume instead.
         val stream = if (phone) AudioManager.STREAM_ALARM else AudioManager.STREAM_MUSIC
         val before = am.getStreamVolume(stream)
@@ -109,11 +109,12 @@ class CarBluetooth : BroadcastReceiver() {
 }
 
 class CarSyncService : Service(), Cam.Listener {
-    companion object { @Volatile var running = false }
+    companion object {
+        @Volatile var running = false
+        private const val MAX_REJOINS = 5
+    }
     @Volatile private var driving = false
     @Volatile private var drive = 0 // counts Bluetooth connects, so a brief drop can't leave two sets of retries
-    @Volatile private var wasConnected = false
-    @Volatile private var rejoins = 0
     private var awake: PowerManager.WakeLock? = null
 
     override fun onBind(i: Intent?): IBinder? = null
@@ -128,7 +129,6 @@ class CarSyncService : Service(), Cam.Listener {
         if (!running) {
             running = true; driving = true
             val me = ++drive
-            wasConnected = false; rejoins = 0
             // With the screen off the phone would doze through the waits below, and nothing would be said.
             if (awake == null) awake = getSystemService(PowerManager::class.java)
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mazda2:carsync").apply { setReferenceCounted(false) }
@@ -139,21 +139,22 @@ class CarSyncService : Service(), Cam.Listener {
                     // The camera switches its Wi-Fi off in parking mode and has no "Wi-Fi on at start" setting,
                     // but it obeys voice commands: say "Turn on Wi-Fi" through the car speakers (Bluetooth audio).
                     // Wait for the camera to boot (and other gadgets' start-up chimes) before speaking,
-                    // then repeat the phrase every 15 s, up to 5 times, until the Wi-Fi joins.
+                    // then repeat the phrase every 20 s, up to 5 times, until the phone joins the Wi-Fi.
                     // Tries alternate between the phone's speaker and the car's, as the stereo may be on the radio.
                     Thread.sleep(12_000)
                     if (!running || me != drive) return@Thread
                     CarSync.say(applicationContext, phone = true)
                     Thread {
                         for (n in 2..5) {
-                            Thread.sleep(15_000)
-                            if (!running || me != drive || Cam.connected) break
+                            Thread.sleep(20_000)
+                            if (!waiting(me)) break
                             Log.add("Auto-sync: asking the camera again ($n/5)")
-                            CarSync.say(applicationContext, phone = n % 2 == 1)
+                            CarSync.say(applicationContext, phone = n % 2 == 1) { waiting(me) }
                         }
                     }.start()
                     Cam.connect(applicationContext, this, quiet = false)
-                } catch (e: Exception) { Log.add("Auto-sync connect: $e"); finish() }
+                } catch (e: Exception) { Log.add("Auto-sync connect: $e") }
+                follow(me)
             }.start()
         }
         return START_NOT_STICKY
@@ -164,56 +165,64 @@ class CarSyncService : Service(), Cam.Listener {
 
     override fun onStatus(text: String) {}
     override fun onNeedWifiPanel() { Log.add("Auto-sync: camera Wi-Fi not known yet, connect once from the app"); finish() }
-    override fun onIdle() = finish()
-    override fun onFailed(text: String) {
-        Log.add("Auto-sync: $text")
-        // Lost the camera mid-drive: join again, so the rest of the drive is logged too.
-        if (!driving || !wasConnected || rejoins >= 3) { finish(); return }
-        rejoins++
-        val me = drive
-        Thread {
-            Thread.sleep(10_000)
-            if (!driving || me != drive) return@Thread
-            Log.add("Auto-sync: rejoining the camera ($rejoins/3)")
-            try { Cam.connect(applicationContext, this, quiet = false) } catch (e: Exception) { Log.add("Auto-sync connect: $e"); finish() }
-        }.start()
+    override fun onIdle() {}
+    override fun onFailed(text: String) = Log.add("Auto-sync: $text")
+    override fun onConnected() = Log.add("Auto-sync: connected to the dashcam")
+
+    /** Still in this drive and not on the camera's Wi-Fi yet. */
+    private fun waiting(me: Int) = running && me == drive && !Cam.joined && !Cam.connected
+
+    /** Once per drive: voice control on for next time, then the trips the app hasn't read yet. */
+    private fun catchUp(): Boolean {
+        try { if (Cam.status()[9227] == 0) Log.add("Auto-sync: voice control on -> ${Cam.set(9227, 1)}") }
+        catch (e: Exception) { Log.add("Auto-sync: couldn't check voice control: $e") }
+        val clips = try { Cam.list() } catch (_: Exception) { emptyList() }
+        if (clips.isEmpty()) return false
+        MainActivity.captures = Capture.group(clips)
+        Trips.sync(applicationContext, clips)
+        return true
     }
 
-    override fun onConnected() {
-        Log.add("Auto-sync: connected to the dashcam")
-        val me = drive
-        wasConnected = true
-        Thread {
-            try {
-                // Voice control must be on for next time.
-                try { if (Cam.status()[9227] == 0) Log.add("Auto-sync: voice control on -> ${Cam.set(9227, 1)}") }
-                catch (e: Exception) { Log.add("Auto-sync: couldn't check voice control: $e") }
-                Park.fromCamera(applicationContext)
-                val clips = try { Cam.list() } catch (_: Exception) { null }
-                if (clips != null) { MainActivity.captures = Capture.group(clips); Trips.sync(applicationContext, clips) }
-                logDrive(me)
-            } catch (e: Exception) { Log.add("Auto-sync stopped: $e") }
-            // A dropped Wi-Fi is handled by onFailed; a newer drive looks after itself.
-            if (me == drive && Cam.connected) finish()
-        }.start()
+    /** Joins the camera again. Asks it to turn its Wi-Fi on when a plain rejoin didn't help. */
+    private fun rejoin(me: Int, attempt: Int) {
+        Thread.sleep(10_000)
+        if (!driving || me != drive || Cam.connected || Cam.joining) return
+        Log.add("Auto-sync: joining the camera again ($attempt/$MAX_REJOINS)")
+        if (attempt > 1) CarSync.say(applicationContext) { waiting(me) }
+        try { Cam.connect(applicationContext, this, quiet = false) } catch (e: Exception) { Log.add("Auto-sync connect: $e") }
     }
 
     /**
      * Logs the route as you drive, one small position request every 5 s. The clips can't give us this drive:
      * the last ones are still being recorded when you park, and then the camera's Wi-Fi is gone.
+     * Runs until the car's Bluetooth drops, joining the camera again whenever the connection is lost.
      */
-    private fun logDrive(me: Int) {
+    private fun follow(me: Int) {
         var last: Gps.Point? = null   // last reading
         var kept: Gps.Point? = null   // last one written down
         var parkedAt = 0L
         var voltsAt = 0L
         var count = 0
         var misses = 0
+        var missedInARow = 0
+        var rejoins = 0
+        var caughtUpTries = 0
+        var caughtUp = false
         try {
-            while (driving && me == drive && Cam.connected) {
+            while (driving && me == drive) {
+                if (!Cam.connected) {
+                    if (Cam.joining) { Thread.sleep(1_000); continue }
+                    if (rejoins >= MAX_REJOINS) { Log.add("Auto-sync: gave up on the camera for this drive"); break }
+                    rejoin(me, ++rejoins)
+                    continue
+                }
+                if (!caughtUp && caughtUpTries < 3) { caughtUpTries++; caughtUp = catchUp() }
                 val p = try { Park.here() } catch (_: Exception) { null }
-                if (p == null) misses++
-                else {
+                if (p == null) {
+                    misses++
+                    if (++missedInARow >= 2 && !Cam.stillThere(applicationContext)) { missedInARow = 0; continue }
+                } else {
+                    missedInARow = 0; rejoins = 0
                     val before = last
                     val secs = if (before == null) 0L else p.epoch - before.epoch
                     val kmh = if (before == null || secs <= 0) 0f else (Gps.dist(before, p) / secs * 3.6).toFloat()
@@ -235,6 +244,7 @@ class CarSyncService : Service(), Cam.Listener {
             last?.let { Park.update(applicationContext, it) }
             Log.add("Auto-sync: logged $count positions live ($misses readings without one)")
             Trips.onChange?.invoke()
+            if (me == drive) finish()
         }
     }
 

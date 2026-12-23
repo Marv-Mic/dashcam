@@ -102,17 +102,20 @@ object Trips {
         syncing = true
         Thread {
             try {
+                var read = 0; var points = 0
                 for ((i, clip) in todo.withIndex()) {
                     if (!Cam.connected) break
                     while (SaveService.running || Thumbs.paused) Thread.sleep(1000) // saving and playing come first
                     progress = "Logging trips ${i + 1} of ${todo.size}"
                     onChange?.invoke()
-                    val pts = try { Gps.read(clip.path, every = 5) } catch (e: Exception) { Log.add("GPS failed: $e"); null } ?: continue
+                    val pts = try { Gps.read(clip.path, every = 5, quiet = true) } catch (e: Exception) { Log.add("GPS failed: $e"); null } ?: continue
+                    read++; points += pts.size
                     if (pts.isNotEmpty()) { append(c, pts); Park.update(c, pts.last()) }
                     // A driving clip with no position yet (no GPS fix) gets another try next time; parked ones don't.
                     if (pts.isNotEmpty()) s.edit().putString(clip.name, "${pts.first().epoch}-${pts.last().epoch}").apply()
                     else if (clip.parking) s.edit().putString(clip.name, "").apply()
                 }
+                Log.add("Trips: read $read of ${todo.size} new clips, $points positions")
             } finally {
                 syncing = false
                 progress = ""

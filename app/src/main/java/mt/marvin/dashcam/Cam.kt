@@ -26,7 +26,7 @@ object Cam {
     @Volatile var network: Network? = null
     @Volatile var host: String = DEFAULT_HOST
     @Volatile var model: String = ""
-    private var callback: ConnectivityManager.NetworkCallback? = null
+    @Volatile private var callback: ConnectivityManager.NetworkCallback? = null
     private var watcher: ConnectivityManager.NetworkCallback? = null
 
     /** The camera serves one request at a time and drops overlapping ones, so every request queues here. */
@@ -35,6 +35,22 @@ object Cam {
     fun prefs(c: Context) = c.getSharedPreferences("cam", Context.MODE_PRIVATE)
 
     val connected get() = network != null
+
+    /** A Wi-Fi request is running and the camera hasn't answered yet. */
+    val joining get() = callback != null && network == null
+
+    /** The phone has joined the camera's Wi-Fi, even if the camera isn't answering yet. */
+    @Volatile var joined = false
+        private set
+
+    /** Lets go of a connection Android has already dropped. True if there still is one. */
+    fun stillThere(c: Context): Boolean {
+        val n = network ?: return false
+        if (c.getSystemService(ConnectivityManager::class.java).getNetworkCapabilities(n) != null) return true
+        Log.add("The camera's Wi-Fi is gone")
+        if (n == network) release(c)
+        return false
+    }
 
     interface Listener {
         fun onStatus(text: String)
@@ -87,7 +103,8 @@ object Cam {
                         synchronized(lock) { if (done) return@Thread; done = true }
                         watcher?.let { try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {} }
                         watcher = null
-                        if (!fromRequest) { callback?.let { try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {} }; callback = null }
+                        // Keep the Wi-Fi request open even when the watcher got here first: it may be the request's
+                        // own network, and Android drops that the moment the request is taken back.
                         use(c, n, h, found)
                         rememberSsid(c)
                         l.onConnected()
@@ -95,13 +112,18 @@ object Cam {
                     }
                     Thread.sleep(700)
                 }
-                if (fromRequest) l.onStatus("Joined the Wi-Fi but the camera isn't answering yet…")
+                if (fromRequest) {
+                    synchronized(lock) { if (done) return@Thread; done = true }
+                    release(c)
+                    l.onFailed("Joined the Wi-Fi but the camera isn't answering. Tap to try again.")
+                }
             }.start()
         }
 
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(n: Network) {
                 Log.add("Wi-Fi request: joined")
+                joined = true
                 l.onStatus("Talking to the camera…")
                 tryNetwork(n, true, 15)
             }
@@ -113,7 +135,8 @@ object Cam {
                            else "Couldn't join $ssid. Is the camera's Wi-Fi on? Tap to try again.")
             }
             override fun onLost(n: Network) {
-                if (n == network) { network = null; l.onFailed("Lost the dashcam's Wi-Fi. Tap to reconnect.") }
+                joined = false
+                if (n == network) { release(c); l.onFailed("Lost the dashcam's Wi-Fi. Tap to reconnect.") }
             }
         }
         if (ssid != null) {
@@ -194,6 +217,7 @@ object Cam {
         callback = null
         watcher = null
         network = null
+        joined = false
         cm.bindProcessToNetwork(null)
     }
 
