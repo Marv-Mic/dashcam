@@ -237,7 +237,7 @@ class CarSyncService : Service(), Cam.Listener {
                     last = p
                 }
                 val t = System.currentTimeMillis()
-                if (t - voltsAt >= 60_000) { Battery.read(applicationContext); voltsAt = t }
+                if (t - voltsAt >= 60_000) { Battery.read(applicationContext); voltsAt = t; Cam.onChange?.invoke() }
                 Thread.sleep(5_000)
             }
         } finally {

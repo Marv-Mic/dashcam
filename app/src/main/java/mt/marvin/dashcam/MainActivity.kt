@@ -36,6 +36,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
     private var filter = Filter.LOCKED
     private val selected = LinkedHashSet<String>()
     private var connecting = false
+    private var loadedFrom: android.net.Network? = null // the connection the screen was last filled from
 
     private lateinit var dot: View
     private lateinit var statusText: TextView
@@ -192,9 +193,11 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         Trips.onChange = { runOnUiThread {
             tripLine.text = Trips.progress
             tripLine.visibility = if (Trips.progress.isEmpty()) View.GONE else View.VISIBLE
+            if (Trips.progress.isEmpty()) showTiles()
         } }
         Trips.onChange?.invoke()
-        showPark()
+        Cam.onChange = { runOnUiThread { cameraChanged() } }
+        cameraChanged()
         SaveService.listener = this
         SaveService.current?.let { onProgress(it) }
         Thumbs.paused = false
@@ -205,6 +208,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
     override fun onPause() {
         super.onPause()
         if (SaveService.listener === this) SaveService.listener = null
+        Cam.onChange = null
     }
 
     override fun onDestroy() {
@@ -232,10 +236,23 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
 
     override fun onStatus(text: String) = runOnUiThread { setStatus(R.color.muted, text, "") }
 
-    override fun onConnected() {
+    override fun onConnected() = runOnUiThread {
+        // Can be told twice, by the connection itself and by whoever asked for it.
+        if (!connecting && loadedFrom == Cam.network) return@runOnUiThread
         connecting = false
-        runOnUiThread { setStatus(R.color.accent, "Connected to ${Cam.model.ifEmpty { "the dashcam" }}", "Loading…") }
+        loadedFrom = Cam.network
+        setStatus(R.color.accent, "Connected to ${Cam.model.ifEmpty { "the dashcam" }}", "Loading…")
         refresh()
+    }
+
+    /** Keeps the open screen in step with the camera, also when auto-sync did the connecting. */
+    private fun cameraChanged() {
+        showTiles()
+        if (Cam.connected) { if (loadedFrom != Cam.network) onConnected() }
+        else if (loadedFrom != null) {
+            loadedFrom = null
+            if (!connecting) { setStatus(R.color.muted, "Not connected", "Connect"); render() }
+        }
     }
 
     override fun onFailed(text: String) {
