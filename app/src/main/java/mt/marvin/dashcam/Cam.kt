@@ -36,6 +36,9 @@ object Cam {
 
     val connected get() = network != null
 
+    /** Told when the camera connects or goes away, whoever asked for it, and when auto-sync has new readings. */
+    @Volatile var onChange: (() -> Unit)? = null
+
     /** A Wi-Fi request is running and the camera hasn't answered yet. */
     val joining get() = callback != null && network == null
 
@@ -65,6 +68,8 @@ object Cam {
     fun connect(c: Context, l: Listener, quiet: Boolean = false) {
         val cm = c.getSystemService(ConnectivityManager::class.java)
         network?.let { n -> if (probe(n, host) != null) { l.onConnected(); return } }
+        // Just looking, while auto-sync is already joining: leave its request alone.
+        if (quiet && joining) { l.onIdle(); return }
         release(c)
 
         // Already joined from the Wi-Fi settings?
@@ -187,6 +192,7 @@ object Cam {
         host = h
         model = Regex("VIOFO_([A-Z0-9]+)", RegexOption.IGNORE_CASE).find(fw)?.groupValues?.get(1)?.uppercase()
             ?: fw.substringBefore("_V").ifEmpty { "Viofo" }
+        onChange?.invoke()
     }
 
     /** Ask the camera for its own Wi-Fi name so next time Android can join it without asking. */
@@ -216,9 +222,11 @@ object Cam {
         watcher?.let { try { cm.unregisterNetworkCallback(it) } catch (_: Exception) {} }
         callback = null
         watcher = null
+        val had = network != null
         network = null
         joined = false
         cm.bindProcessToNetwork(null)
+        if (had) onChange?.invoke()
     }
 
     private fun gateway(lp: LinkProperties?): String {
