@@ -244,7 +244,7 @@ class CarSyncService : Service(), Cam.Listener {
             last?.let { Park.update(applicationContext, it) }
             Log.add("Auto-sync: logged $count positions live ($misses readings without one)")
             Trips.onChange?.invoke()
-            if (me == drive) finish()
+            if (me == drive && running) finish()
         }
     }
 
