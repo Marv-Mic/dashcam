@@ -45,6 +45,10 @@ object Log {
         step("Firmware") { Cam.tag(Cam.cmd(3012), "String") ?: "no answer" }
         step("Free space") { Cam.freeBytes()?.let { "${it shr 20} MB" } ?: "no answer" }
         step("Card") { Cam.tag(Cam.cmd(3024), "Value") ?: "no answer" }
+        step("Battery voltage") {
+            val raw = Cam.cmd(9344)
+            Battery.parse(raw)?.let { "%.2f V".format(it) } ?: "couldn't read it from: ${raw.replace(Regex("\\s+"), " ")}"
+        }
         step("Lenses") { Cam.cmd(8260).replace(Regex("\\s+"), " ") }
         var clips: List<Clip> = emptyList()
         step("Clip list") {
