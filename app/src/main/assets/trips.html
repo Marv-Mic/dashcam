@@ -20,6 +20,7 @@
   .m { color:var(--muted); font-size:13px; }
   .empty { padding:40px 28px; text-align:center; color:var(--muted); }
   .leaflet-container { background:var(--card); }
+  .end { width:24px; height:24px; border-radius:12px; background:var(--accent); color:#fff; border:2px solid #fff; font:700 13px/20px system-ui,sans-serif; text-align:center; }
   .darktiles { filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9); }
 </style></head>
 <body>
@@ -43,10 +44,36 @@ let range = 2, lines = [], sel = -1;
 const now = Date.now()/1000;
 function fmtDate(e){ return new Date(e*1000).toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'}); }
 function fmtTime(e){ return new Date(e*1000).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}); }
+// Arrows on the selected trip, evenly spaced on the screen at any zoom, and the A (start) and B (end) markers.
+let arrows = [];
+function drawArrows(){
+  arrows.forEach(m=>map.removeLayer(m)); arrows=[];
+  const t = shown()[sel]; if (!t) return;
+  const path = []; // points closer than 20 m are mostly GPS wobble
+  for (const p of t.p) if (!path.length || map.distance(path[path.length-1], p) >= 20) path.push(p);
+  const seen = map.getBounds(); let next = 32, gone = 0;
+  for (let i=1; i<path.length; i++) {
+    if (map.distance(path[i-1], path[i]) > 2000) continue; // a gap in the recording
+    const a = map.project(path[i-1]), b = map.project(path[i]), len = a.distanceTo(b);
+    for (; next <= gone+len; next += 64) {
+      const at = map.unproject(a.add(b.subtract(a).multiplyBy((next-gone)/len)));
+      if (!seen.contains(at)) continue;
+      const deg = Math.atan2(b.x-a.x, a.y-b.y)*180/Math.PI;
+      arrows.push(L.marker(at, { interactive:false, icon:L.divIcon({ className:'', iconSize:[20,20], html:
+        `<svg width="20" height="20" viewBox="0 0 20 20" style="display:block;transform:rotate(${deg}deg)"><path d="M10 2 17 17 10 13 3 17Z" fill="#fff" stroke="${D.colors.accent}" stroke-width="3" stroke-linejoin="round" paint-order="stroke"/></svg>` }) }).addTo(map));
+    }
+    gone += len;
+  }
+  [[t.p[0],'A',1000],[t.p[t.p.length-1],'B',2000]].forEach(([p,s,z])=>arrows.push(
+    L.marker(p, { interactive:false, zIndexOffset:z, icon:L.divIcon({ className:'end', iconSize:[24,24], html:s }) }).addTo(map)));
+}
+map.on('moveend', drawArrows);
+function shown(){ return D.trips.filter(t => now - t.start < ranges[range][1]*86400); }
 function draw(){
   document.getElementById('chips').innerHTML = ranges.map((r,i)=>`<div class="${i==range?'on':''}" onclick="range=${i};sel=-1;draw()">${r[0]}</div>`).join('');
   lines.forEach(l=>map.removeLayer(l)); lines=[];
-  const trips = D.trips.filter(t => now - t.start < ranges[range][1]*86400);
+  const trips = shown();
+  drawArrows();
   const km = trips.reduce((a,t)=>a+t.km,0);
   document.getElementById('sum').textContent = trips.length ? `${trips.length} trip${trips.length==1?'':'s'} · ${km.toFixed(0)} km · ≈ €${(km*D.costPerKm).toFixed(2)}` : '';
   const list = document.getElementById('list');
