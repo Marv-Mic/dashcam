@@ -106,21 +106,12 @@ class GoogleTrips(private val a: Activity) {
         val t = shown().getOrNull(sel) ?: return
         val metresPerDp = 156543.03 * Math.cos(Math.toRadians(t.points.first().lat)) / Math.pow(2.0, g.cameraPosition.zoom.toDouble())
         val seen = g.projection.visibleRegion.latLngBounds
-        val icon = BitmapDescriptorFactory.fromBitmap(Arrows.chevron(dp(20), a.getColor(R.color.on_accent), a.getColor(R.color.accent)))
+        val icon = BitmapDescriptorFactory.fromBitmap(Arrows.chevron(dp(10), a.getColor(R.color.on_accent)))
         for (r in Arrows.place(t.points, maxOf(40.0, 64 * metresPerDp))) {
             val at = LatLng(r.lat, r.lon)
             if (!seen.contains(at)) continue
             g.addMarker(MarkerOptions().position(at).rotation(r.bearing).flat(true).anchor(0.5f, 0.5f).icon(icon).zIndex(2f))?.let { arrows += it }
         }
-    }
-
-    private fun addEnds(g: GoogleMap, t: Trips.Trip) {
-        fun mark(p: Gps.Point, s: String, z: Float) {
-            val icon = BitmapDescriptorFactory.fromBitmap(Arrows.letter(dp(24), s, a.getColor(R.color.accent), a.getColor(R.color.on_accent)))
-            g.addMarker(MarkerOptions().position(LatLng(p.lat, p.lon)).anchor(0.5f, 0.5f).icon(icon).zIndex(z))
-        }
-        mark(t.points.first(), "A", 3f)
-        mark(t.points.last(), "B", 4f)
     }
 
     private fun shown() = trips.filter { Instant.now().epochSecond - it.start < ranges[range].second * 86400L }
@@ -164,7 +155,6 @@ class GoogleTrips(private val a: Activity) {
             val color = if (on) accent else if (sel < 0) plain else (plain and 0x00FFFFFF) or 0x59000000
             g.addPolyline(PolylineOptions().addAll(pts).color(color).width(dp(if (on) 6 else 4).toFloat()).clickable(true).zIndex(if (on) 1f else 0f)).tag = i
             if (sel < 0 || on) pts.forEach { b.include(it) }
-            if (on) addEnds(g, t)
         }
         drawArrows()
         map?.post { try { g.moveCamera(CameraUpdateFactory.newLatLngBounds(b.build(), dp(32))) } catch (_: Exception) {} }
