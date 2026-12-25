@@ -14,9 +14,12 @@ import android.widget.TextView
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.GoogleMap
 import com.google.android.gms.maps.MapView
+import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
 import com.google.android.gms.maps.model.MapStyleOptions
+import com.google.android.gms.maps.model.Marker
+import com.google.android.gms.maps.model.MarkerOptions
 import com.google.android.gms.maps.model.PolylineOptions
 import java.time.Instant
 import java.time.ZoneId
@@ -55,6 +58,7 @@ class GoogleTrips(private val a: Activity) {
     private val ranges = listOf("Week" to 7, "Month" to 31, "Year" to 366, "All" to 1_000_000)
     private var range = 2
     private var sel = -1
+    private val arrows = ArrayList<Marker>()
     private lateinit var chips: List<TextView>
     private lateinit var sum: TextView
     private lateinit var list: LinearLayout
@@ -87,9 +91,36 @@ class GoogleTrips(private val a: Activity) {
             g.uiSettings.isMapToolbarEnabled = false
             g.uiSettings.isRotateGesturesEnabled = false
             g.setOnPolylineClickListener { pl -> sel = (pl.tag as? Int)?.let { if (it == sel) -1 else it } ?: -1; draw() }
+            g.setOnCameraIdleListener { drawArrows() }
+            g.setOnMarkerClickListener { true } // arrows aren't buttons
             draw()
         }
         draw()
+    }
+
+    /** Arrows on the selected trip, about as far apart on the screen at any zoom, and only where the map is looking. */
+    private fun drawArrows() {
+        val g = gmap ?: return
+        arrows.forEach { it.remove() }
+        arrows.clear()
+        val t = shown().getOrNull(sel) ?: return
+        val metresPerDp = 156543.03 * Math.cos(Math.toRadians(t.points.first().lat)) / Math.pow(2.0, g.cameraPosition.zoom.toDouble())
+        val seen = g.projection.visibleRegion.latLngBounds
+        val icon = BitmapDescriptorFactory.fromBitmap(Arrows.chevron(dp(20), a.getColor(R.color.on_accent), a.getColor(R.color.accent)))
+        for (r in Arrows.place(t.points, maxOf(40.0, 64 * metresPerDp))) {
+            val at = LatLng(r.lat, r.lon)
+            if (!seen.contains(at)) continue
+            g.addMarker(MarkerOptions().position(at).rotation(r.bearing).flat(true).anchor(0.5f, 0.5f).icon(icon).zIndex(2f))?.let { arrows += it }
+        }
+    }
+
+    private fun addEnds(g: GoogleMap, t: Trips.Trip) {
+        fun mark(p: Gps.Point, s: String, z: Float) {
+            val icon = BitmapDescriptorFactory.fromBitmap(Arrows.letter(dp(24), s, a.getColor(R.color.accent), a.getColor(R.color.on_accent)))
+            g.addMarker(MarkerOptions().position(LatLng(p.lat, p.lon)).anchor(0.5f, 0.5f).icon(icon).zIndex(z))
+        }
+        mark(t.points.first(), "A", 3f)
+        mark(t.points.last(), "B", 4f)
     }
 
     private fun shown() = trips.filter { Instant.now().epochSecond - it.start < ranges[range].second * 86400L }
@@ -121,6 +152,7 @@ class GoogleTrips(private val a: Activity) {
 
         val g = gmap ?: return
         g.clear()
+        arrows.clear()
         if (shown.isEmpty()) { g.moveCamera(CameraUpdateFactory.newLatLngZoom(LatLng(35.9, 14.4), 10f)); return }
         val b = LatLngBounds.Builder()
         val accent = a.getColor(R.color.accent)
@@ -132,7 +164,9 @@ class GoogleTrips(private val a: Activity) {
             val color = if (on) accent else if (sel < 0) plain else (plain and 0x00FFFFFF) or 0x59000000
             g.addPolyline(PolylineOptions().addAll(pts).color(color).width(dp(if (on) 6 else 4).toFloat()).clickable(true).zIndex(if (on) 1f else 0f)).tag = i
             if (sel < 0 || on) pts.forEach { b.include(it) }
+            if (on) addEnds(g, t)
         }
+        drawArrows()
         map?.post { try { g.moveCamera(CameraUpdateFactory.newLatLngBounds(b.build(), dp(32))) } catch (_: Exception) {} }
     }
 
