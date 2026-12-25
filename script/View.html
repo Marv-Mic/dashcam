@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><base target="_blank">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H" crossorigin="anonymous">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH" crossorigin="anonymous"></script>
+<style>
+  :root { --bg:#fdfbff; --fg:#1b1b1f; --card:#eeecf4; --muted:#5e5e66; --accent:#3d5f90; --chip:#d6e3ff; --chipfg:#001b3d; color-scheme:light; }
+  @media (prefers-color-scheme:dark) { :root { --bg:#131316; --fg:#e5e1e6; --card:#212126; --muted:#a5a3ab; --accent:#a9c7ff; --chip:#264777; --chipfg:#d6e3ff; color-scheme:dark; } }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px; background:var(--bg); color:var(--fg); font:15px/1.4 system-ui,sans-serif; }
+  header { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 14px; margin-bottom:16px; }
+  h1 { margin:0; font-size:28px; font-weight:600; }
+  h2 { margin:0 0 10px; font-size:15px; font-weight:600; }
+  .m { color:var(--muted); font-size:13px; }
+  .card { background:var(--card); border-radius:20px; padding:16px 18px; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-bottom:12px; }
+  .stats b { display:block; font-size:21px; font-weight:600; }
+  .stats a { color:var(--accent); }
+  .main { display:grid; grid-template-columns:340px 1fr; gap:12px; height:max(460px,62vh); }
+  .side { display:flex; flex-direction:column; min-height:0; }
+  .chips { display:flex; gap:6px; margin-bottom:10px; }
+  button { font:inherit; color:inherit; border:0; cursor:pointer; }
+  .chips button { padding:7px 14px; border-radius:16px; background:var(--card); }
+  .chips .on, .trip.on { background:var(--chip); color:var(--chipfg); }
+  .list { overflow:auto; min-height:0; margin-top:8px; }
+  .trip { display:block; width:100%; text-align:left; background:var(--card); border-radius:16px; padding:10px 14px; margin-bottom:6px; }
+  .trip.on .m { color:inherit; }
+  #map { border-radius:20px; background:var(--card); z-index:0; }
+  .low { display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:12px; align-items:start; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  td,th { text-align:right; padding:6px 0; font-weight:400; } td:first-child,th:first-child { text-align:left; }
+  th { color:var(--muted); font-size:13px; }
+  svg text { fill:var(--muted); font-size:12px; }
+  @media (max-width:800px) { body { padding:16px; } .main,.low { grid-template-columns:1fr; height:auto; } #map { height:340px; order:-1; } .list { max-height:360px; } }
+</style></head>
+<body>
+<header><h1>Mazda 2</h1><span class="m" id="when">Loading your backup…</span></header>
+<div id="page" hidden>
+  <div class="stats" id="stats"></div>
+  <div class="main">
+    <div class="side"><div class="chips" id="chips"></div><div class="m" id="sum"></div><div class="list" id="list"></div></div>
+    <div id="map"></div>
+  </div>
+  <div class="low">
+    <div class="card"><h2>Car battery, last 30 days</h2><div id="volts"></div></div>
+    <div class="card"><h2>Fill-ups</h2><div id="fuel"></div></div>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const dark = matchMedia('(prefers-color-scheme:dark)').matches;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+const date = (t, o) => new Date(t * 1000).toLocaleDateString('en-GB', o || { weekday:'short', day:'numeric', month:'short' });
+const time = t => new Date(t * 1000).toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' });
+
+const ranges = [['Week', 7], ['Month', 31], ['Year', 366], ['All', 1e6]];
+let D, trips = [], range = 1, sel = -1, map, lines = [], arrows = [];
+const shown = () => trips.filter(t => Date.now() / 1000 - t.start < ranges[range][1] * 86400);
+
+function start(text) {
+  if (!text) { $('when').textContent = 'No backup yet. In the app: gear › Backup and new phone › Back up now.'; return; }
+  D = JSON.parse(text);
+  const v = D.view;
+  trips = v.trips.map(t => ({ start:Number(t.start), end:Number(t.end), km:Number(t.km), max:Number(t.max), p:t.p.map(q => [Number(q[0]), Number(q[1])]) }));
+  $('when').textContent = 'Backed up ' + date(D.made) + ', ' + time(D.made);
+  $('page').hidden = false;
+  stats(v); fuel(); volts(v.volts.map(r => [Number(r[0]), Number(r[1])]));
+  map = L.map('map');
+  const esri = n => 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_' + (dark ? 'Dark' : 'Light') + '_Gray_' + n + '/MapServer/tile/{z}/{y}/{x}';
+  L.tileLayer(esri('Base'), { maxZoom:19, maxNativeZoom:16, attribution:'© Esri, OpenStreetMap' }).addTo(map);
+  L.tileLayer(esri('Reference'), { maxZoom:19, maxNativeZoom:16 }).addTo(map);
+  map.on('moveend', drawArrows);
+  draw();
+}
+
+function stats(v) {
+  const add = (name, big, small) => { const c = el('div', 'card'); c.append(el('span', 'm', name), el('b', '', big)); const s = el('span', 'm'); s.append(small || ''); c.append(s); $('stats').append(c); };
+  const week = trips.filter(t => Date.now() / 1000 - t.start < 7 * 86400), km = week.reduce((a, t) => a + t.km, 0);
+  add('Last 7 days', km.toFixed(0) + ' km', week.length + (week.length === 1 ? ' trip' : ' trips') + ' · ≈ €' + (km * Number(v.costPerKm)).toFixed(2));
+  add('Fuel use', v.lPer100 == null ? 'Not yet' : Number(v.lPer100).toFixed(1) + ' L/100 km', v.lPer100 == null ? 'Needs two full fill-ups' : 'Measured from your fill-ups');
+  const last = v.volts[v.volts.length - 1];
+  add('Car battery', last ? Number(last[1]).toFixed(1) + ' V' : 'No readings', last ? date(last[0]) + ', ' + time(last[0]) : '');
+  if (D.park) {
+    const a = el('a', '', 'Open in Google Maps');
+    a.href = 'https://www.google.com/maps/search/?api=1&query=' + Number(D.park.lat) + ',' + Number(D.park.lon);
+    add('Last known spot', date(D.park.t) + ', ' + time(D.park.t), a);
+  }
+}
+
+function fuel() {
+  const f = (D.fills || []).slice().sort((a, b) => b.odo - a.odo);
+  if (!f.length) { $('fuel').append(el('span', 'm', 'None yet.')); return; }
+  const t = el('table'), h = el('tr');
+  ['Date', 'Odometer', 'Litres', 'Paid'].forEach(x => h.append(el('th', '', x)));
+  t.append(h);
+  f.forEach(x => { const r = el('tr');
+    [date(x.t / 1000, { day:'numeric', month:'short', year:'numeric' }), Number(x.odo).toLocaleString('en-GB') + ' km', Number(x.l).toFixed(2) + (x.full === false ? ' (part)' : ''), '€' + Number(x.eur).toFixed(2)].forEach(y => r.append(el('td', '', y)));
+    t.append(r); });
+  $('fuel').append(t);
+}
+
+// One bar a day, from the lowest to the highest reading.
+function volts(all) {
+  const day0 = new Date(); day0.setHours(0, 0, 0, 0); day0.setDate(day0.getDate() - 29);
+  const days = {};
+  all.forEach(([t, v]) => { const d = new Date(t * 1000); d.setHours(0, 0, 0, 0); const i = Math.round((d - day0) / 864e5); if (i >= 0 && i < 30) { const x = days[i] || (days[i] = [v, v]); x[0] = Math.min(x[0], v); x[1] = Math.max(x[1], v); } });
+  const list = Object.entries(days);
+  if (!list.length) { $('volts').append(el('span', 'm', 'No readings in the last 30 days.')); return; }
+  const lo = Math.min(12, ...list.map(d => Math.floor(d[1][0]))), hi = Math.max(15, ...list.map(d => Math.ceil(d[1][1])));
+  const y = v => 170 - (v - lo) / (hi - lo) * 155, step = 460 / 30;
+  let s = '';
+  for (let v = lo; v <= hi; v++) s += `<line x1="36" x2="496" y1="${y(v)}" y2="${y(v)}" stroke="var(--muted)" stroke-opacity=".25"/><text x="0" y="${y(v) + 4}">${v} V</text>`;
+  for (const [i, [a, b]] of list) { const x = 36 + step * (Number(i) + .5); s += `<line x1="${x}" x2="${x}" y1="${y(a)}" y2="${y(b) - .5}" stroke="var(--accent)" stroke-width="8" stroke-linecap="round"><title>${date(day0 / 1000 + i * 86400 + 43200)}: ${a.toFixed(1)} to ${b.toFixed(1)} V</title></line>`; }
+  s += `<text x="36" y="194">${date(day0 / 1000, { day:'numeric', month:'short' })}</text><text x="496" y="194" text-anchor="end">Today</text>`;
+  $('volts').innerHTML = `<svg viewBox="0 0 500 200" width="100%" role="img" aria-label="Battery voltage per day, last 30 days">${s}</svg>`;
+}
+
+function draw() {
+  $('chips').replaceChildren(...ranges.map((r, i) => { const b = el('button', i === range ? 'on' : '', r[0]); b.onclick = () => { range = i; sel = -1; draw(); }; return b; }));
+  const ts = shown(), km = ts.reduce((a, t) => a + t.km, 0), cost = Number(D.view.costPerKm);
+  $('sum').textContent = ts.length ? `${ts.length} trip${ts.length === 1 ? '' : 's'} · ${km.toFixed(0)} km · ≈ €${(km * cost).toFixed(2)}` : 'No trips in this period.';
+  const top = $('list').scrollTop;
+  $('list').replaceChildren(...ts.map((t, i) => { const b = el('button', 'trip' + (i === sel ? ' on' : ''));
+    b.append(el('div', '', `${date(t.start)}  ${time(t.start)}–${time(t.end)}`), el('div', 'm', `${t.km.toFixed(1)} km · max ${t.max.toFixed(0)} km/h · ≈ €${(t.km * cost).toFixed(2)}`));
+    b.onclick = () => { sel = sel === i ? -1 : i; draw(); }; return b; }));
+  $('list').scrollTop = top;
+  lines.forEach(l => l.remove()); lines = [];
+  const bounds = L.latLngBounds([]);
+  ts.forEach((t, i) => { const on = i === sel;
+    const l = L.polyline(t.p, { color:css('--accent'), weight:on ? 6 : 4, opacity:sel < 0 || on ? .9 : .25 }).addTo(map);
+    l.on('click', () => { sel = i; draw(); $('list').children[i].scrollIntoView({ block:'nearest' }); });
+    if (on) l.bringToFront();
+    lines.push(l); if (sel < 0 || on) bounds.extend(l.getBounds()); });
+  if (bounds.isValid()) map.fitBounds(bounds, { padding:[24, 24] }); else map.setView([35.9, 14.4], 10);
+  drawArrows();
+}
+
+// Small arrows inside the selected line, evenly spaced on the screen.
+function drawArrows() {
+  arrows.forEach(m => m.remove()); arrows = [];
+  const t = shown()[sel]; if (!t) return;
+  const path = [];
+  for (const p of t.p) if (!path.length || map.distance(path[path.length - 1], p) >= 20) path.push(p);
+  const seen = map.getBounds(); let next = 32, gone = 0;
+  for (let i = 1; i < path.length; i++) {
+    if (map.distance(path[i - 1], path[i]) > 2000) continue;
+    const a = map.project(path[i - 1]), b = map.project(path[i]), len = a.distanceTo(b);
+    for (; next <= gone + len; next += 64) {
+      const at = map.unproject(a.add(b.subtract(a).multiplyBy((next - gone) / len)));
+      if (!seen.contains(at)) continue;
+      const deg = Math.atan2(b.x - a.x, a.y - b.y) * 180 / Math.PI;
+      arrows.push(L.marker(at, { interactive:false, icon:L.divIcon({ className:'', iconSize:[10, 10], html:
+        `<svg width="10" height="10" style="display:block;transform:rotate(${deg}deg)"><path d="M2.8 6.4 5 3.8 7.2 6.4" fill="none" stroke="${css('--bg')}" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>` }) }).addTo(map));
+    }
+    gone += len;
+  }
+}
+
+google.script.run.withSuccessHandler(start).withFailureHandler(e => { $('when').textContent = 'Could not load: ' + e.message; }).loadBackup();
+</script>
+</body></html>

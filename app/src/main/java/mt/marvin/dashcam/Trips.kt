@@ -13,6 +13,14 @@ object Trips {
         val end get() = points.last().epoch
         val km: Double get() = points.zipWithNext { a, b -> Gps.dist(a, b) }.filter { it < 2000 }.sum() / 1000
         val maxKmh get() = points.maxOf { it.kmh }
+
+        /** The route as [lat, lon] pairs, at most ~400 of them, so maps stay quick. */
+        fun thinned(): org.json.JSONArray {
+            val step = maxOf(1, points.size / 400)
+            val out = org.json.JSONArray()
+            points.filterIndexed { i, _ -> i % step == 0 || i == points.size - 1 }.forEach { out.put(org.json.JSONArray().put(it.lat).put(it.lon)) }
+            return out
+        }
     }
 
     @Volatile var syncing = false
@@ -115,6 +123,7 @@ object Trips {
                     if (pts.isNotEmpty()) s.edit().putString(clip.name, "${pts.first().epoch}-${pts.last().epoch}").apply()
                     else if (clip.parking) s.edit().putString(clip.name, "").apply()
                 }
+                if (points > 0) Backup.schedule(c)
                 Log.add("Trips: read $read of ${todo.size} new clips, $points positions")
             } finally {
                 syncing = false

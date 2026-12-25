@@ -174,11 +174,24 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
             setMargins(dp(12), 0, dp(12), dp(14))
         })
         setContentView(root)
+        if (saved == null) offerRestore()
 
         val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
         if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(perm), 1)
         else connect(quiet = true)
         render()
+    }
+
+    /** Once, on a phone where the app has nothing yet. */
+    private fun offerRestore() {
+        val p = getSharedPreferences("backup", MODE_PRIVATE)
+        if (p.getBoolean("offered", false)) return
+        p.edit().putBoolean("offered", true).apply()
+        if (Backup.hasData(this)) return
+        android.app.AlertDialog.Builder(this).setTitle("Moving from another phone?")
+            .setMessage("Pick your backup in Google Drive › Mazda 2 › App data to bring over your trips, fuel log and settings.")
+            .setPositiveButton("Choose backup") { _, _ -> startActivity(Intent(this, SettingsActivity::class.java).putExtra("restore", true)) }
+            .setNegativeButton("Start fresh", null).show()
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) = connect(quiet = true)

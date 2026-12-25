@@ -1,10 +1,13 @@
-# Send saved dashcam clips to Google Drive (one-time setup, about 5 minutes)
+# Mazda 2 and Google Drive (one-time setup, on a computer)
 
-1. On a computer, open https://script.google.com and click **New project**. Name it "Mazda 2 Drive".
-2. Delete what's in `Code.gs` and paste in the contents of [Code.gs](Code.gs).
-3. Click the gear (Project Settings), tick **Show "appsscript.json" manifest file**, go back to the editor, open `appsscript.json` and replace it with [appsscript.json](appsscript.json).
-4. Click **Deploy › New deployment › Web app**. Execute as: **Me**. Who has access: **Anyone**. Click **Deploy**.
-5. Google asks for permission: pick your account, then **Advanced › Go to Mazda 2 Drive (unsafe)** › **Allow**. (It says "unsafe" only because you wrote the script yourself.)
-6. Copy the **Web app URL**. Open it on your phone and tap **Connect the Mazda 2 app**, or paste it in the app under gear › Google Drive.
+What it does: saved clips upload to Drive › Mazda 2 › Dashcam, the app's data is backed up to Drive › Mazda 2 › App data, and a page only you can open shows that data on your computer.
 
-Clips you save then wait on the phone until you're on Wi-Fi with internet, upload to Drive › Mazda 2 › Dashcam, and are removed from the phone once Google confirms them. Mobile data is never used.
+1. Open https://script.google.com and click **New project** (or open "Mazda 2 Drive" if you already have it).
+2. Replace `Code.gs` with [Code.gs](Code.gs). Click **+ › HTML**, name it `View`, and paste in [View.html](View.html).
+3. Click the gear (Project Settings), tick **Show "appsscript.json" manifest file**, and replace that file with [appsscript.json](appsscript.json).
+4. For the phone app: **Deploy › New deployment › Web app**, execute as **Me**, who has access **Anyone**. Already have one? **Deploy › Manage deployments › edit › New version** keeps the same address.
+5. For your computer: **Deploy › New deployment › Web app**, execute as **Me**, who has access **Only myself**. Bookmark this address.
+6. Google asks for permission: pick your account, then **Advanced › Go to Mazda 2 Drive (unsafe)** › **Allow**. (It says "unsafe" only because you wrote the script yourself.)
+7. New to the app? Open the address from step 4 on your phone and tap **Connect the Mazda 2 app**.
+
+Uploads and backups wait for Wi-Fi; mobile data is never used. The phone's address can only put things into your Drive, not read them. To move to a new phone, install the app and pick the backup file from Drive when it asks.

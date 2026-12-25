@@ -1,11 +1,62 @@
 // Mazda 2 app -> Google Drive.
 // The app asks this script to open an upload to Drive › Mazda 2 › Dashcam, then sends the video straight to Google.
-// Runs in your own Google account; nothing else can see the files.
+// It also keeps the app's backup in Drive › Mazda 2 › App data and shows it on a page only you can open.
+// Runs in your own Google account.
+//
+// The app's address works without signing in, so it may only put things in, never hand anything out.
+// Anything that reads your data must check isOwner_() first. Names ending in _ can't be called from a web page.
 
 const FOLDER_PATH = ['Mazda 2', 'Dashcam'];
+const BACKUP_PATH = ['Mazda 2', 'App data'];
+const BACKUP_NAME = 'Mazda 2 backup.json.gz';
 
-function doGet() {
-  const url = ScriptApp.getService().getUrl();
+function isOwner_() {
+  const me = Session.getEffectiveUser().getEmail();
+  return !!me && Session.getActiveUser().getEmail() === me;
+}
+
+function doGet(e) {
+  if (isOwner_() && !(e && e.parameter && e.parameter.connect)) {
+    return HtmlService.createHtmlOutputFromFile('View').setTitle('Mazda 2')
+      .addMetaTag('viewport', 'width=device-width,initial-scale=1');
+  }
+  return connectPage_();
+}
+
+// Called by the page: the newest backup as text, or '' when there is none.
+function loadBackup() {
+  if (!isOwner_()) throw new Error('Only the owner can open this.');
+  const f = backupFile_();
+  return f ? Utilities.ungzip(f.getBlob().setContentType('application/x-gzip')).getDataAsString('UTF-8') : '';
+}
+
+function backupFile_() {
+  const it = DriveApp.getFolderById(folderId_(BACKUP_PATH)).getFilesByName(BACKUP_NAME);
+  return it.hasNext() ? it.next() : null;
+}
+
+function saveBackup_(data, self) {
+  const bytes = Utilities.base64Decode(data);
+  const o = JSON.parse(Utilities.ungzip(Utilities.newBlob(bytes, 'application/x-gzip')).getDataAsString('UTF-8'));
+  if (o.app !== 'mazda2' || !o.files) return json_({ error: 'not a Mazda 2 backup' });
+  if (/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(self || '')) PropertiesService.getScriptProperties().setProperty('appUrl', self);
+  const old = backupFile_();
+  // Backups only grow. A clearly smaller one means a new or reset phone, so the old one is kept beside it.
+  if (old && bytes.length < old.getSize() * 0.9) {
+    old.setName('Mazda 2 backup until ' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HHmm') + '.json.gz');
+  } else if (old) {
+    const res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files/' + old.getId() + '?uploadType=media', {
+      method: 'patch', contentType: 'application/gzip', payload: bytes,
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true
+    });
+    return json_(res.getResponseCode() === 200 ? { ok: true } : { error: res.getResponseCode() + ' ' + res.getContentText().slice(0, 300) });
+  }
+  DriveApp.getFolderById(folderId_(BACKUP_PATH)).createFile(Utilities.newBlob(bytes, 'application/gzip', BACKUP_NAME));
+  return json_({ ok: true });
+}
+
+function connectPage_() {
+  const url = PropertiesService.getScriptProperties().getProperty('appUrl') || ScriptApp.getService().getUrl();
   const link = 'mazda2://drive?u=' + encodeURIComponent(url);
   return HtmlService.createHtmlOutput(
     '<meta name="viewport" content="width=device-width,initial-scale=1">' +
@@ -20,7 +71,8 @@ function doGet() {
 
 function doPost(e) {
   const req = JSON.parse(e.postData.contents);
-  if (req.action === 'ping') return json({ ok: true, free: freeBytes() });
+  if (req.action === 'ping') return json_({ ok: true, free: freeBytes_() });
+  if (req.action === 'backup') return saveBackup_(req.data, req.self);
   if (req.action === 'start') {
     const res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', {
       method: 'post',
@@ -30,18 +82,18 @@ function doPost(e) {
         'X-Upload-Content-Type': req.mime || 'video/mp4',
         'X-Upload-Content-Length': String(req.size)
       },
-      payload: JSON.stringify({ name: req.name, parents: [folderId()] }),
+      payload: JSON.stringify({ name: req.name, parents: [folderId_(FOLDER_PATH)] }),
       muteHttpExceptions: true
     });
     const h = res.getHeaders();
     const loc = h['Location'] || h['location'];
-    return json(loc ? { url: loc, free: freeBytes() } : { error: res.getResponseCode() + ' ' + res.getContentText().slice(0, 300) });
+    return json_(loc ? { url: loc, free: freeBytes_() } : { error: res.getResponseCode() + ' ' + res.getContentText().slice(0, 300) });
   }
-  return json({ error: 'unknown action' });
+  return json_({ error: 'unknown action' });
 }
 
 // Free space left in the whole Google account (Drive, Gmail and Photos share it).
-function freeBytes() {
+function freeBytes_() {
   const res = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/about?fields=storageQuota', {
     headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true
   });
@@ -51,15 +103,15 @@ function freeBytes() {
   return Number(q.limit) - Number(q.usage || 0);
 }
 
-function folderId() {
+function folderId_(path) {
   let f = DriveApp.getRootFolder();
-  for (const name of FOLDER_PATH) {
+  for (const name of path) {
     const it = f.getFoldersByName(name);
     f = it.hasNext() ? it.next() : f.createFolder(name);
   }
   return f.getId();
 }
 
-function json(o) {
+function json_(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }

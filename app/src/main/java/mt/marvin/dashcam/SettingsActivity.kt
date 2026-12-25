@@ -21,6 +21,8 @@ class SettingsActivity : Activity() {
     private lateinit var shareBtn: TextView
     private lateinit var updateBtn: TextView
     private var newer: Long? = null
+    private val SAVE_BACKUP = 21
+    private val OPEN_BACKUP = 22
     private var lastTest = ""
     private var values: MutableMap<Int, Int> = mutableMapOf()
 
@@ -144,12 +146,16 @@ class SettingsActivity : Activity() {
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7)
 
+        // Backup
+        col.addView(Ui.label(c, "BACKUP AND NEW PHONE"))
+        col.addView(backupCard())
+
         // Trips
         col.addView(Ui.label(c, "TRIPS ON THIS PHONE"))
         val tc = card()
         val mb = Trips.sizeBytes(c) / 1048576.0
         tc.addView(Ui.text(c, "%.1f MB of trip log (GPS points only, no video).".format(mb), 15f))
-        tc.addView(Ui.text(c, "About 10 MB a year. Everything stays on the phone; the home screen warns you if it ever passes 1 GB.", 13f, R.color.muted).apply { setPadding(0, dp(6), 0, 0) })
+        tc.addView(Ui.text(c, "About 10 MB a year. All of it is kept; the home screen warns you if it ever passes 1 GB.", 13f, R.color.muted).apply { setPadding(0, dp(6), 0, 0) })
         col.addView(tc)
 
         // App
@@ -162,6 +168,7 @@ class SettingsActivity : Activity() {
 
         setContentView(ScrollView(c).apply { addView(col) })
         loadCamera()
+        if (saved == null && intent?.getBooleanExtra("restore", false) == true) pickBackup()
     }
 
     private fun card() = LinearLayout(this).apply {
@@ -333,6 +340,70 @@ class SettingsActivity : Activity() {
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
         super.onRequestPermissionsResult(code, perms, res)
         if (code == 11 && res.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) pickCar()
+    }
+
+    private fun backupCard(): View {
+        val c = this
+        val b = card()
+        val done = Backup.lastDone(c)
+        val problem = Backup.lastProblem(c)
+        b.addView(Ui.text(c, when {
+            !Drive.on(c) -> "Automatic backup is off"
+            done == 0L -> "No backup in Google Drive yet"
+            else -> "Backed up " + java.time.Instant.ofEpochMilli(done).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM, HH:mm"))
+        }, 15f, bold = true))
+        b.addView(Ui.text(c, "Trips, fuel log, battery voltage, parking spot and app settings. Not the videos.", 13f, R.color.muted).apply { setPadding(0, dp(6), 0, 0) })
+        b.addView(Ui.text(c, if (Drive.on(c)) "Goes to your own Drive › Mazda 2 › App data after each drive, on Wi-Fi only." else "Connect Google Drive above and it backs up after each drive, on Wi-Fi only. Until then, save a file yourself.", 13f, R.color.muted).apply { setPadding(0, dp(6), 0, 0) })
+        if (Drive.on(c) && problem.isNotEmpty()) b.addView(Ui.text(c,
+            if (problem == "update") "The Mazda 2 Drive script needs its update before automatic backup works." else "Last try didn't work: $problem", 13f, R.color.lock).apply { setPadding(0, dp(6), 0, 0) })
+        fun add(text: String, primary: Boolean = false, f: () -> Unit) =
+            b.addView(Ui.button(c, text, primary) { f() }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        if (Drive.on(c)) add("Back up now", primary = true) {
+            if (!Backup.hasData(c)) Ui.toast(c, "Nothing to back up yet")
+            else { Backup.schedule(applicationContext, now = true); Ui.toast(c, "Backing up as soon as you're on Wi-Fi") }
+        }
+        add("Save a backup file") {
+            startActivityForResult(android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("application/gzip")
+                .putExtra(android.content.Intent.EXTRA_TITLE, Backup.FILE_NAME), SAVE_BACKUP)
+        }
+        add("Restore a backup") { pickBackup() }
+        return b
+    }
+
+    private fun pickBackup() = startActivityForResult(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT)
+        .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("*/*"), OPEN_BACKUP)
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(code: Int, result: Int, data: android.content.Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(code, result, data)
+        val uri = data?.data
+        if (result != RESULT_OK || uri == null) return
+        if (code == SAVE_BACKUP) thread {
+            try {
+                contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Backup.make(applicationContext)) }
+                Ui.toast(this, "Backup saved")
+            } catch (e: Exception) { Log.add("Backup file: $e"); Ui.toast(this, "Couldn't save the backup: ${e.message}") }
+        }
+        if (code == OPEN_BACKUP) thread {
+            val b = try { contentResolver.openInputStream(uri)!!.use { it.readBytes() }.let { Backup.open(it) } } catch (e: Exception) { Log.add("Backup file: $e"); null }
+            runOnUiThread { if (b == null) Ui.toast(this, "That isn't a Mazda 2 backup file") else confirmRestore(b) }
+        }
+    }
+
+    private fun confirmRestore(b: Backup.Contents) {
+        if (isFinishing) return
+        val day = java.time.Instant.ofEpochSecond(b.made).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm"))
+        android.app.AlertDialog.Builder(this).setTitle("Restore this backup?")
+            .setMessage("From $day, with ${b.trips} trips and ${b.fills} fill-ups. It's added to what's on this phone; nothing is removed.")
+            .setPositiveButton("Restore") { _, _ -> thread {
+                val ok = try { Backup.restore(applicationContext, b); true } catch (e: Exception) { Log.add("Restore failed: $e"); false }
+                runOnUiThread {
+                    if (ok) { Ui.toast(this, "Restored. Pick your car's Bluetooth under Auto-sync to finish."); if (!isDestroyed) recreate() }
+                    else Ui.toast(this, "The restore didn't finish. Share the report with me.")
+                }
+            } }
+            .setNegativeButton("Cancel", null).show()
     }
 
     /** Low impact sensitivity when parked, 90 s before parking mode, no impact announcement. */

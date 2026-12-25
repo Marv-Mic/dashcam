@@ -44,12 +44,7 @@ class TripsActivity : Activity() {
     private fun build(): String {
         val trips = JSONArray()
         for (t in Trips.trips(this)) {
-            // Thin long drives so the map stays quick: at most ~400 points per trip.
-            val step = maxOf(1, t.points.size / 400)
-            val pts = JSONArray()
-            t.points.filterIndexed { i, _ -> i % step == 0 || i == t.points.size - 1 }
-                .forEach { pts.put(JSONArray().put(it.lat).put(it.lon)) }
-            trips.put(JSONObject().put("start", t.start).put("end", t.end).put("km", t.km).put("max", t.maxKmh).put("p", pts))
+            trips.put(JSONObject().put("start", t.start).put("end", t.end).put("km", t.km).put("max", t.maxKmh).put("p", t.thinned()))
         }
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         val colors = JSONObject()

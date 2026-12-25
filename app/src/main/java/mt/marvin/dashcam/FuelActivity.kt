@@ -102,6 +102,7 @@ class FuelActivity : Activity() {
             val last = Car.fills(c).lastOrNull()
             if (last != null && o <= last.odo) { Ui.toast(c, "Odometer must be higher than last time (${last.odo} km)"); return@button }
             Car.add(c, Car.Fill(System.currentTimeMillis(), o, l, e, full.isChecked))
+            Backup.schedule(applicationContext)
             render()
         }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
         col.addView(add)
