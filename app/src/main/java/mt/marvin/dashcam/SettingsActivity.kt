@@ -332,11 +332,6 @@ class SettingsActivity : Activity() {
         } catch (e: Exception) { Log.add("Car link: $e"); done() }
     }
 
-    override fun onActivityResult(req: Int, res: Int, data: android.content.Intent?) {
-        super.onActivityResult(req, res, data)
-        if (req == 12) recreate()
-    }
-
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
         super.onRequestPermissionsResult(code, perms, res)
         if (code == 11 && res.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) pickCar()
@@ -377,6 +372,7 @@ class SettingsActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(code: Int, result: Int, data: android.content.Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(code, result, data)
+        if (code == 12) { recreate(); return }
         val uri = data?.data
         if (result != RESULT_OK || uri == null) return
         if (code == SAVE_BACKUP) thread {
