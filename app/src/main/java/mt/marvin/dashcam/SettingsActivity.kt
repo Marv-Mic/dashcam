@@ -261,21 +261,16 @@ class SettingsActivity : Activity() {
                     }
                     addView(b)
                 }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) })
-                if (Keep.PARKING.any { (id, v) -> (s[id] ?: v) != v }) camBox.addView(card().apply {
+                if (Keep.PARKING.any { (id, v) -> s[id] != null && s[id] != v }) camBox.addView(card().apply {
                     addView(Ui.text(this@SettingsActivity, "Best parking setup", 15f, bold = true))
-                    addView(Ui.text(this@SettingsActivity, "Films quietly the whole time you're parked, so a knock is saved with what happened before it, and only knocks are locked, not passing cars. When the car battery drops to 12.2 V the camera sleeps and wakes only on an impact. Waits 90 s after you switch off, with no \"impact detected\" announcement. Needs the hardwire kit.", 13f, R.color.muted).apply { setPadding(0, dp(4), 0, dp(10)) })
-                    val b = Ui.button(this@SettingsActivity, "Apply", primary = true) {}
-                    b.setOnClickListener {
-                        b.text = "Applying…"
-                        thread {
-                            val ok = Keep.PARKING.map { (id, v) -> applySetting(id, v).also { if (it) values[id] = v } }
-                            runOnUiThread {
-                                b.text = if (ok.all { it }) "Done" else "Some didn't apply"
-                                loadCamera()
-                            }
-                        }
-                    }
-                    addView(b)
+                    addView(Ui.text(this@SettingsActivity, "Films quietly while you're parked, so a knock is saved with what happened before it, and only knocks are locked, not passing cars. At 12.4 V the camera sleeps and wakes only on an impact. You see every change before it's made, and you can undo it.", 13f, R.color.muted).apply { setPadding(0, dp(4), 0, dp(12)) })
+                    addView(Ui.button(this@SettingsActivity, "See the changes", primary = true) { parkingSetup(Keep.PARKING, undo = false) })
+                }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) })
+                val before = Keep.before(this)
+                if (before.any { (id, v) -> s[id] != null && s[id] != v }) camBox.addView(card().apply {
+                    addView(Ui.text(this@SettingsActivity, "Parking setup changed by this app", 15f, bold = true))
+                    addView(Ui.text(this@SettingsActivity, "Puts the camera's parking settings back to what they were.", 13f, R.color.muted).apply { setPadding(0, dp(4), 0, dp(12)) })
+                    addView(Ui.button(this@SettingsActivity, "Undo") { parkingSetup(before, undo = true) })
                 }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) })
                 for (g in Settings.groups) {
                     val items = g.items.filter { it.cmd in s }
@@ -325,6 +320,35 @@ class SettingsActivity : Activity() {
             addView(View(c).apply { setBackgroundColor(getColor(R.color.bg)) }, Ui.lp(MATCH_PARENT, dp(1)))
             addView(row)
         }
+    }
+
+    /** Shows what would change, applies it, then reads the camera again to see what really stuck. */
+    private fun parkingSetup(wanted: List<Pair<Int, Int>>, undo: Boolean) {
+        val known = Settings.groups.flatMap { it.items }.associateBy { it.cmd }
+        fun name(id: Int, v: Int?) = known[id]?.options?.firstOrNull { it.first == v }?.second ?: "$v"
+        val now = values.toMap()
+        val todo = wanted.filter { (id, v) -> now[id] != null && now[id] != v }
+        AlertDialog.Builder(this).setTitle(if (undo) "Put these back?" else "Change these?")
+            .setMessage(todo.joinToString("\n\n") { (id, v) -> "${known[id]?.name ?: id}\n${name(id, now[id])}  →  ${name(id, v)}" })
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton(if (undo) "Undo" else "Apply") { _, _ ->
+                Ui.toast(this, "Changing the camera…")
+                if (!undo) Keep.setBefore(this, Keep.PARKING.mapNotNull { (id, _) -> now[id]?.let { id to it } })
+                thread {
+                    todo.forEach { (id, v) -> applySetting(id, v) }
+                    val after = try { Cam.status() } catch (_: Exception) { emptyMap() }
+                    val wrong = todo.filter { (id, v) -> after[id] != v }
+                    if (undo && wrong.isEmpty()) Keep.setBefore(applicationContext, emptyList())
+                    Log.add("Parking setup${if (undo) " undone" else ""}: ${todo.size - wrong.size} of ${todo.size} changes confirmed" + wrong.joinToString("") { " ${it.first}=${after[it.first]}" })
+                    runOnUiThread {
+                        if (!isDestroyed) AlertDialog.Builder(this).setTitle(if (wrong.isEmpty()) "Done" else "Not everything changed")
+                            .setMessage(if (wrong.isEmpty()) "I read the camera again and all ${todo.size} changes are there." + (if (undo) "" else "\n\nPlease check that the camera's own screen says Low Bitrate & Impact.")
+                                else if (after.isEmpty()) "Couldn't read the camera again. Reconnect and check." else "Still different: " + wrong.joinToString { known[it.first]?.name ?: "${it.first}" })
+                            .setPositiveButton("OK", null).show()
+                        loadCamera()
+                    }
+                }
+            }.show()
     }
 
     private fun label(st: Settings.Setting): String {
