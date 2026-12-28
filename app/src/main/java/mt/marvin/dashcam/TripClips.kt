@@ -84,14 +84,14 @@ object TripClips {
     private fun small(c: Context) = File(c.filesDir, "trip-small").apply { mkdirs() }
 
     fun mode(c: Context) = p(c).getInt("mode", NEXT)
-    fun setMode(c: Context, m: Int) = p(c).edit().putInt("mode", m).remove("problem").apply()
+    fun setMode(c: Context, m: Int) = p(c).edit().putInt("mode", m).putBoolean("past", m != OFF).remove("problem").apply()
     fun problem(c: Context) = p(c).getString("problem", "") ?: ""
 
     /** Copied from the camera and not yet shrunk. */
     fun copied(c: Context): List<File> = dir(c).listFiles { f -> f.name.endsWith(".MP4", true) }?.sortedBy { it.name } ?: emptyList()
     fun toShrink(c: Context) = copied(c).isNotEmpty() || p(c).contains("picks") && testPicks(c).any { n -> origs(c).any { it.name == n } }
     /** Clips of chosen trips that are still only on the camera. */
-    fun missing(c: Context) = plan(c).all.values.count { (it as? Long ?: 0) > System.currentTimeMillis() / 1000 - 9 * DAY }
+    fun missing(c: Context) = plan(c).all.values.count { (it as? Long ?: 0) > System.currentTimeMillis() / 1000 - 30 * DAY }
 
     // ------------------------------------------------------------------ which drives
 
@@ -110,7 +110,9 @@ object TripClips {
         val old = ranges(c).filter { it.last > now - 9 * DAY && it.last != Long.MAX_VALUE }
         // The camera starts recording a little before the phone connects. An open end means this drive.
         store(c, if (mode(c) == OFF || !Drive.on(c)) old else old + listOf(now - 120..Long.MAX_VALUE))
-        plan(c).edit().apply { for ((k, v) in plan(c).all) if (kotlin.math.abs(v as? Long ?: 0) < now - 15 * DAY) remove(k) }.apply()
+        // Drives from before the first chosen trip are filled in too, as long as the card still has them.
+        if (mode(c) != OFF && !p(c).contains("before")) p(c).edit().putLong("before", now - 120).apply()
+        plan(c).edit().apply { for ((k, v) in plan(c).all) if (kotlin.math.abs(v as? Long ?: 0) < now - 40 * DAY) remove(k) }.apply()
     }
 
     /** The car was switched off. Copying may go on for a moment, while the camera's Wi-Fi is still there. */
@@ -141,6 +143,32 @@ object TripClips {
             if (ranges.any { start in it }) out[clip.name] = start
         }
         return out
+    }
+
+    /** Clips of earlier drives, at the times the trip log has for them, so they land on the right trip. */
+    internal fun earlier(clips: List<Clip>, seen: Map<String, Long>, trips: List<LongRange>, before: Long, known: Set<String>): Map<String, Long> {
+        val out = HashMap<String, Long>()
+        val rears = clips.filter { it.lens == 'R' && !it.parking }.sortedBy { it.time }
+        for (f in clips) {
+            if (f.lens != 'F' || f.parking) continue
+            val at = seen[f.name] ?: continue
+            // The trip log puts right a camera clock that was whole hours out.
+            val start = listOf(0L, -1L, 1L, -2L, 2L).map { at + it * 3600 }.firstOrNull { s -> trips.any { s in it.first - 60..it.last } } ?: continue
+            if (start >= before) continue
+            val r = rears.firstOrNull { kotlin.math.abs(java.time.Duration.between(it.time, f.time).seconds) <= 3 }
+            for (x in listOfNotNull(f, r)) if (x.name !in known) out[x.name] = start
+        }
+        return out
+    }
+
+    private fun addEarlier(c: Context, clips: List<Clip>) {
+        val before = p(c).getLong("before", 0)
+        // Not when Drive is getting full: new trips need that room.
+        if (before == 0L || !p(c).getBoolean("past", true) || Drive.lastFree(c) in 0 until 3_500_000_000L) return
+        val new = earlier(clips, Trips.starts(c), Trips.trips(c).map { it.points.first().epoch..it.points.last().epoch }, before, plan(c).all.keys)
+        if (new.isEmpty()) return
+        plan(c).edit().apply { new.forEach { (k, v) -> putLong(k, v) } }.apply()
+        Log.add("Trip footage: ${new.size} clips of earlier drives still on the card")
     }
 
     // ------------------------------------------------------------------ copying
@@ -210,6 +238,7 @@ object TripClips {
         var files = 0
         var bytes = 0L
         fun summary() { if (bytes > 0) { val b = battery(c); Log.add("Trip footage: $files clips, ${bytes shr 20} MB in ${(SystemClock.elapsedRealtime() - began) / 1000} s, phone battery ${from.first}% -> ${b.first}%${if (b.second) " charging" else ""}, ${from.third} -> ${b.third} °C") } }
+        var looked = false
         try {
             while (!stop && Cam.connected) {
                 if (busy()) { Thread.sleep(2_000); continue }
@@ -220,13 +249,15 @@ object TripClips {
                 val known = plan(c)
                 val new = starts(clips, ranges(c), known.all.keys, now, ZoneId.systemDefault())
                 if (new.isNotEmpty()) known.edit().apply { new.forEach { (k, v) -> putLong(k, v) } }.apply()
+                if (!looked) { looked = true; try { addEarlier(c, clips) } catch (e: Exception) { Log.add("Trip footage: earlier drives: $e") } }
                 val planned = known.all
+                val before = p(c).getLong("before", 0)
                 val newest = clips.filter { it.lens == 'F' && !it.parking }.maxOfOrNull { (planned[it.name] as? Long)?.let { s -> kotlin.math.abs(s) } ?: 0 } ?: 0
                 val lastParking = clips.filter { it.parking }.maxOfOrNull { it.time }
                 val latest = ranges(c).maxOfOrNull { it.first } ?: 0
-                // Only clips with a newer one after them are finished. This drive before leftovers, front before rear.
+                // Only clips with a newer one after them are finished. This drive, then leftovers, then earlier drives, newest first. Front before rear.
                 val next = clips.mapNotNull { x -> (planned[x.name] as? Long)?.takeIf { it > 0 && (it < newest - 5 || now - it > 150 || lastParking != null && lastParking > x.time) }?.let { x to it } }
-                    .sortedWith(compareBy({ it.second < latest }, { it.first.lens != 'F' }, { it.second })).firstOrNull()
+                    .sortedWith(compareBy({ it.second < latest }, { it.second < before }, { if (it.second < before) -(it.second / 3600) else 0L }, { it.first.lens != 'F' }, { it.second })).firstOrNull()
                 // Asked for with "Keep" on the PC: before anything else, while the camera still has it.
                 val wants = KeepClips.wanted(c)
                 val want = wants.firstNotNullOfOrNull { w -> clips.firstOrNull { it.name.equals(KeepClips.cameraName(w), true) }?.let { it to w } }
@@ -287,7 +318,7 @@ object TripClips {
         pausedUntil = Long.MAX_VALUE
         if (kmh < 8) return "$what while standing still, not copying any more this drive"
         store(c, emptyList())
-        p(c).edit().putInt("mode", OFF).putString("problem", "Stopped by itself: the camera had $what while copying.").apply()
+        p(c).edit().putInt("mode", OFF).putBoolean("past", false).putString("problem", "Stopped by itself: the camera had $what while copying.").apply()
         val nm = c.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("tripclips", "Trip footage problems", NotificationManager.IMPORTANCE_DEFAULT))
         nm.notify(6, Notification.Builder(c, "tripclips").setSmallIcon(R.drawable.ic_launcher_fg)

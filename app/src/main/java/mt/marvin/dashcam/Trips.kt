@@ -124,6 +124,9 @@ object Trips {
         }.start()
     }
 
+    /** When each front clip started, going by its first position. */
+    fun starts(c: Context): Map<String, Long> = seen(c).all.mapNotNull { (k, v) -> (v as? String)?.substringBefore('-')?.toLongOrNull()?.let { k to it } }.toMap()
+
     fun sizeBytes(c: Context) = file(c).length() + liveFile(c).length()
     /** Everything is kept; the home screen warns past this size. */
     const val WARN_BYTES = 1L shl 30
