@@ -11,11 +11,18 @@ import java.time.ZoneId
 object Keep {
     /**
      * Films all the time at a low bitrate, so a knock is there with what came before it and only knocks are locked.
-     * At 12.2 V it falls asleep and wakes on impact only. Medium impact sensitivity, 90 s delay, no alert afterwards.
+     * At 12.4 V it falls asleep and wakes on impact only, before the hardwire kit cuts the power at 12.2 V. Medium impact sensitivity, 90 s delay, no alert afterwards.
      * The cut-off and the kind of hybrid go first: the camera only takes hybrid mode once those are set.
      */
-    val PARKING = listOf(9343 to 2, 8232 to 0, 9341 to 0, 8205 to 1, 8204 to 2, 8233 to 1, 9349 to 0)
+    val PARKING = listOf(9343 to 1, 8232 to 0, 9341 to 0, 8205 to 1, 8204 to 2, 8233 to 1, 9349 to 0)
     private val KEPT = PARKING.map { it.first }
+
+    /** What the camera had before the parking setup, for Undo. */
+    fun before(c: Context): List<Pair<Int, Int>> = (p(c).getString("before", "") ?: "").split(',').mapNotNull {
+        val (k, v) = it.split('=').takeIf { x -> x.size == 2 } ?: return@mapNotNull null
+        k.toInt() to v.toInt()
+    }
+    fun setBefore(c: Context, values: List<Pair<Int, Int>>) = p(c).edit().putString("before", values.joinToString(",") { "${it.first}=${it.second}" }).apply()
 
     private fun p(c: Context) = c.getSharedPreferences("keep", Context.MODE_PRIVATE)
 
