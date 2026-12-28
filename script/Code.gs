@@ -87,9 +87,9 @@ function reviewData() {
 /** The footage of trips, or the parked clips that stand in for it on the preview page. */
 function tripFootage(preview) {
   if (!isOwner_()) throw new Error('Only the owner can open this.');
-  if (preview) return JSON.stringify(files_(folderId_(FOLDER_PATH)).filter(f => /F\.mp4$/i.test(f.name)));
+  if (preview) return JSON.stringify({ files: files_(folderId_(FOLDER_PATH)).filter(f => /F\.mp4$/i.test(f.name)) });
   cleanTrips_();
-  return JSON.stringify(files_(folderId_(TRIPS_PATH)).concat(files_(folderId_(KEPT_PATH)).map(f => Object.assign(f, { kept: true }))));
+  return JSON.stringify({ limit: tripLimit_() / 1e9, files: files_(folderId_(TRIPS_PATH)).concat(files_(folderId_(KEPT_PATH)).map(f => Object.assign(f, { kept: true }))) });
 }
 
 /** Moves footage to the Kept folder, which is never cleaned up. */
@@ -100,14 +100,40 @@ function keepFootage(ids) {
 }
 
 /**
- * Removes trip footage two weeks after its upload, for good: the bin would still count against the storage.
- * Only files the app named itself, only directly in Trip footage. Kept trips are in another folder and never touched.
+ * Removes trip footage two weeks after its upload, and the oldest trips when all footage passes the limit.
+ * For good: the bin would still count against the storage. Only files the app named itself, only directly in
+ * Trip footage. Kept trips are in another folder and never touched, but they do count towards the limit.
+ * `coming` is the clip about to be uploaded: its own trip and newer ones stay. Returns false if kept trips leave no room.
  */
 const TRIP_DAYS = 14;
-function cleanTrips_() {
-  const before = Date.now() - TRIP_DAYS * 86400000;
-  files_(folderId_(TRIPS_PATH)).filter(f => /^trip_\d{10}_[\w-]{8,40}\.mp4$/i.test(f.name) && Date.parse(f.created) < before).forEach(f =>
-    UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + f.id, { method: 'delete', headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true }));
+const TRIP_NAME = /^trip_(\d{10})_[\w-]{8,40}\.mp4$/i;
+function tripLimit_() {
+  return Number(PropertiesService.getScriptProperties().getProperty('TRIP_LIMIT_GB') || 5) * 1e9;
+}
+function cleanTrips_(coming) {
+  const old = Date.now() - TRIP_DAYS * 86400000, sum = l => l.reduce((a, f) => a + f.size, 0), limit = tripLimit_();
+  const remove = f => UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + f.id, { method: 'delete', headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+  const kept = sum(files_(folderId_(KEPT_PATH))), more = coming ? coming.size : 0;
+  const files = [];
+  files_(folderId_(TRIPS_PATH)).filter(f => TRIP_NAME.test(f.name)).forEach(f => Date.parse(f.created) < old ? remove(f) : files.push(f));
+  if (coming && kept + more > limit) return false;
+  // Clips less than 10 minutes apart are one trip.
+  const at = f => Number(f.name.match(TRIP_NAME)[1]), trips = [];
+  files.sort((a, b) => at(a) - at(b)).forEach(f => { const t = trips[trips.length - 1]; if (t && at(f) - t.end < 600) { t.files.push(f); t.end = at(f); } else trips.push({ files: [f], end: at(f) }); });
+  let used = kept + more + sum(files);
+  while (used > limit && trips.length > (coming ? 0 : 1) && !(coming && coming.start - trips[0].end < 600)) {
+    const t = trips.shift();
+    t.files.forEach(remove);
+    used -= sum(t.files);
+  }
+  return true;
+}
+
+/** How much Drive space trip footage may use, in GB. */
+function saveTripLimit(gb) {
+  if (!isOwner_()) throw new Error('Only the owner can do this.');
+  if (!(Number(gb) >= 1 && Number(gb) <= 100)) throw new Error('Pick between 1 and 100 GB.');
+  PropertiesService.getScriptProperties().setProperty('TRIP_LIMIT_GB', String(Number(gb)));
 }
 
 function files_(folder) {
@@ -200,12 +226,14 @@ function doPost(e) {
   if (req.action === 'backup') return saveBackup_(req.data, req.self);
   if (req.action === 'start') {
     // Only dashcam videos and the app's sound samples, of a sensible size, nothing else.
-    const trip = /^trip_\d{10}_[\w-]{8,40}\.mp4$/i.test(String(req.name));
+    const trip = String(req.name).match(TRIP_NAME);
     const sounds = /^Mazda 2 parking sounds[\w ().-]{0,40}\.zip$/.test(String(req.name));
     if (!(sounds || /^[\w.-]{1,80}\.mp4$/i.test(String(req.name))) || !(Number(req.size) > 0 && Number(req.size) < 2e9)) return json_({ error: 'not a dashcam clip' });
     if (trip) {
-      try { cleanTrips_(); } catch (x) { console.log('Clean-up: ' + x); }
+      let room = true;
+      try { room = cleanTrips_({ start: Number(trip[1]), size: Number(req.size) }); } catch (x) { console.log('Clean-up: ' + x); }
       const free = freeBytes_();
+      if (!room) return json_({ error: 'kept', free: free });
       if (free >= 0 && free < 2147483648) return json_({ error: 'space', free: free });
     }
     const res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', {
