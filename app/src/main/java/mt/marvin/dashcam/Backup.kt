@@ -150,6 +150,7 @@ object Backup {
             return false
         }
         val error = reply.optString("error")
+        TripClips.setLevel(c, reply.optString("level"))
         if (reply.optBoolean("ok")) {
             p(c).edit().putLong("done", System.currentTimeMillis()).remove("problem").apply()
             Log.add("Backup: ${data.size / 1024} KB saved to Google Drive")

@@ -20,6 +20,7 @@ import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.effect.FrameDropEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
@@ -111,7 +112,7 @@ object PcClips {
             val out = File(small(c), f.name)
             out.delete()
             val began = System.currentTimeMillis()
-            val problem = shrink(c, f, out, MimeTypes.VIDEO_H264, stopped) // plays in every browser
+            val problem = shrink(c, f, out, Size(MimeTypes.VIDEO_H264, 2_000_000), stopped) // plays in every browser
             if (stopped()) { out.delete(); return }
             if (problem == null && out.length() > 0) {
                 Log.add("PC clips: ${f.name} ${f.length() shr 20} MB -> ${out.length() shr 20} MB in ${(System.currentTimeMillis() - began) / 1000} s")
@@ -125,9 +126,12 @@ object PcClips {
         }
     }
 
+    /** How to shrink: format, bits a second, frames a second (0 = as recorded), with or without sound, seconds between full frames. */
+    internal class Size(val mime: String, val bits: Int, val fps: Int = 0, val sound: Boolean = true, val key: Float = 1f)
+
     /** Returns what went wrong, or null. */
     @OptIn(UnstableApi::class)
-    internal fun shrink(c: Context, from: File, to: File, mime: String, stopped: () -> Boolean): String? {
+    internal fun shrink(c: Context, from: File, to: File, size: Size, stopped: () -> Boolean): String? {
         val thread = HandlerThread("shrink").apply { start() }
         val handler = android.os.Handler(thread.looper)
         val finished = CountDownLatch(1)
@@ -137,9 +141,9 @@ object PcClips {
             try {
                 transformer = Transformer.Builder(c)
                     .setLooper(thread.looper)
-                    .setVideoMimeType(mime)
+                    .setVideoMimeType(size.mime)
                     .setEncoderFactory(DefaultEncoderFactory.Builder(c)
-                        .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(2_000_000).build()).build())
+                        .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(size.bits).setiFrameIntervalSeconds(size.key).build()).build())
                     .addListener(object : Transformer.Listener {
                         override fun onCompleted(composition: Composition, exportResult: ExportResult) = finished.countDown()
                         override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
@@ -149,7 +153,8 @@ object PcClips {
                     })
                     .build()
                 transformer!!.start(EditedMediaItem.Builder(MediaItem.fromUri(Uri.fromFile(from)))
-                    .setEffects(Effects(emptyList(), listOf(Presentation.createForHeight(720)))).build(), to.path)
+                    .setRemoveAudio(!size.sound)
+                    .setEffects(Effects(emptyList(), listOfNotNull(if (size.fps > 0) FrameDropEffect.createDefaultFrameDropEffect(size.fps.toFloat()) else null, Presentation.createForHeight(720)))).build(), to.path)
             } catch (e: Exception) { problem = "$e"; finished.countDown() }
         }
         val until = System.currentTimeMillis() + 5 * 60_000

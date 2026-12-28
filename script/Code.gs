@@ -13,6 +13,7 @@ const BACKUP_PATH = ['Backups'];
 const LABELS_PATH = ['Clip labels'];
 const TRIPS_PATH = ['Trip footage'];
 const KEPT_PATH = ['Trip footage', 'Kept'];
+const TEST_PATH = ['Trip footage', 'Size test'];
 const LABELS_NAME = 'labels.json';
 const TRAINING_NAME = 'labels with sound.json.gz';
 const BACKUP_NAME = 'Mazda 2 backup.json.gz';
@@ -89,7 +90,7 @@ function tripFootage(preview) {
   if (!isOwner_()) throw new Error('Only the owner can open this.');
   if (preview) return JSON.stringify({ files: files_(folderId_(FOLDER_PATH)).filter(f => /F\.mp4$/i.test(f.name)) });
   cleanTrips_();
-  return JSON.stringify({ limit: tripLimit_() / 1e9, files: files_(folderId_(TRIPS_PATH)).concat(files_(folderId_(KEPT_PATH)).map(f => Object.assign(f, { kept: true }))) });
+  return JSON.stringify({ limit: tripLimit_() / 1e9, test: files_(folderId_(TEST_PATH)), files: files_(folderId_(TRIPS_PATH)).concat(files_(folderId_(KEPT_PATH)).map(f => Object.assign(f, { kept: true }))) });
 }
 
 /** Moves footage to the Kept folder, which is never cleaned up. */
@@ -106,9 +107,10 @@ function keepFootage(ids) {
  * `coming` is the clip about to be uploaded: its own trip and newer ones stay. Returns false if kept trips leave no room.
  */
 const TRIP_DAYS = 14;
+const TEST_NAME = /^test_[abc]_\d{10}_[\w-]{8,40}\.mp4$/i;
 const TRIP_NAME = /^trip_(\d{10})_[\w-]{8,40}\.mp4$/i;
 function tripLimit_() {
-  return Number(PropertiesService.getScriptProperties().getProperty('TRIP_LIMIT_GB') || 5) * 1e9;
+  return Number(PropertiesService.getScriptProperties().getProperty('TRIP_LIMIT_GB') || 7.5) * 1e9;
 }
 function cleanTrips_(coming) {
   const old = Date.now() - TRIP_DAYS * 86400000, sum = l => l.reduce((a, f) => a + f.size, 0), limit = tripLimit_();
@@ -127,6 +129,18 @@ function cleanTrips_(coming) {
     used -= sum(t.files);
   }
   return true;
+}
+
+/** Marvin's pick after comparing. The phone hears it with its next upload or backup, and the test copies go. */
+function chooseSize(level) {
+  if (!isOwner_()) throw new Error('Only the owner can do this.');
+  if (!/^[abc]$/.test(level)) throw new Error('Pick one of the three sizes.');
+  PropertiesService.getScriptProperties().setProperty('TRIP_SIZE', level);
+  files_(folderId_(TEST_PATH)).filter(f => TEST_NAME.test(f.name)).forEach(f =>
+    UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + f.id, { method: 'delete', headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true }));
+}
+function tripSize_() {
+  return PropertiesService.getScriptProperties().getProperty('TRIP_SIZE') || '';
 }
 
 /** How much Drive space trip footage may use, in GB. */
@@ -200,7 +214,7 @@ function saveBackup_(data, self) {
       method: 'patch', contentType: 'application/gzip', payload: bytes,
       headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true
     });
-    return json_(res.getResponseCode() === 200 ? { ok: true } : { error: res.getResponseCode() + ' ' + res.getContentText().slice(0, 300) });
+    return json_(res.getResponseCode() === 200 ? { ok: true, level: tripSize_() } : { error: res.getResponseCode() + ' ' + res.getContentText().slice(0, 300) });
   }
   DriveApp.getFolderById(folderId_(BACKUP_PATH)).createFile(Utilities.newBlob(bytes, 'application/gzip', BACKUP_NAME));
   return json_({ ok: true });
@@ -229,6 +243,7 @@ function doPost(e) {
     const trip = String(req.name).match(TRIP_NAME);
     const sounds = /^Mazda 2 parking sounds[\w ().-]{0,40}\.zip$/.test(String(req.name));
     if (!(sounds || /^[\w.-]{1,80}\.mp4$/i.test(String(req.name))) || !(Number(req.size) > 0 && Number(req.size) < 2e9)) return json_({ error: 'not a dashcam clip' });
+    const test = TEST_NAME.test(String(req.name));
     if (trip) {
       let room = true;
       try { room = cleanTrips_({ start: Number(trip[1]), size: Number(req.size) }); } catch (x) { console.log('Clean-up: ' + x); }
@@ -244,12 +259,12 @@ function doPost(e) {
         'X-Upload-Content-Type': sounds ? 'application/zip' : 'video/mp4',
         'X-Upload-Content-Length': String(req.size)
       },
-      payload: JSON.stringify({ name: req.name, parents: [folderId_(sounds ? LABELS_PATH : trip ? TRIPS_PATH : FOLDER_PATH)] }),
+      payload: JSON.stringify({ name: req.name, parents: [folderId_(sounds ? LABELS_PATH : trip ? TRIPS_PATH : test ? TEST_PATH : FOLDER_PATH)] }),
       muteHttpExceptions: true
     });
     const h = res.getHeaders();
     const loc = h['Location'] || h['location'];
-    return json_(loc ? { url: loc, free: freeBytes_() } : { error: res.getResponseCode() + ' ' + res.getContentText().slice(0, 300) });
+    return json_(loc ? { url: loc, free: freeBytes_(), level: tripSize_() } : { error: res.getResponseCode() + ' ' + res.getContentText().slice(0, 300) });
   }
   return json_({ error: 'unknown action' });
 }

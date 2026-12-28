@@ -224,24 +224,67 @@ object TripClips {
 
     // ------------------------------------------------------------------ shrinking, on Wi-Fi
 
+    /** The three sizes to choose from on the computer. The rear gets fewer bits and no sound; the front has the sound. */
+    private fun size(level: String, rear: Boolean, mime: String) = PcClips.Size(mime, when (level) {
+        "b" -> if (rear) 700_000 else 1_300_000
+        "c" -> if (rear) 450_000 else 800_000
+        else -> if (rear) 1_000_000 else 2_000_000
+    }, fps = if (level == "c") 15 else 0, sound = !rear, key = 2f)
+
+    private fun level(c: Context) = p(c).getString("level", "a") ?: "a"
+    /** The size picked on the computer; the Drive script passes it on with its answers. */
+    fun setLevel(c: Context, l: String) { if (l in listOf("a", "b", "c") && (l != p(c).getString("level", ""))) p(c).edit().putString("level", l).apply() }
+
+    private fun rear(f: File) = f.name.substringBeforeLast('.').endsWith("R", true)
+
+    /** Shrinks one clip and queues it for Drive under [name]. True when it's done, null when stopped. */
+    private fun shrink(c: Context, f: File, name: String, level: String, stopped: () -> Boolean): Boolean? {
+        val out = File(small(c), name)
+        val began = System.currentTimeMillis()
+        // H.265 looks better at this size; H.264 is the fallback.
+        for (mime in listOf(MimeTypes.VIDEO_H265, MimeTypes.VIDEO_H264)) {
+            out.delete()
+            val problem = PcClips.shrink(c, f, out, size(level, rear(f), mime), stopped)
+            if (stopped()) { out.delete(); return null }
+            if (problem == null && out.length() > 0) {
+                Log.add("Trip footage: $name ($level) ${f.length() shr 20} MB -> ${out.length() shr 10} KB in ${(System.currentTimeMillis() - began) / 1000} s")
+                Drive.enqueue(c, Uri.fromFile(out), name, out.length())
+                return true
+            }
+            Log.add("Trip footage: $name as $mime: $problem")
+        }
+        out.delete()
+        return false
+    }
+
+    /** Once: three moments of the first trip, in all three sizes, to compare on the computer. */
+    private fun sizeTest(c: Context, stopped: () -> Boolean) {
+        if (p(c).getBoolean("tested", false) || p(c).contains("level")) return
+        val (rears, fronts) = copied(c).partition { rear(it) }
+        fun at(f: File) = f.name.split('_')[1].toLong()
+        var picks = p(c).getString("picks", null)?.split('/')
+        if (picks == null) {
+            if (fronts.size < 5) return
+            val pairs = fronts.filter { f -> rears.any { kotlin.math.abs(at(it) - at(f)) <= 3 } }.ifEmpty { fronts }
+            picks = listOf(1, 2, 3).map { pairs[pairs.size * it / 4] }.distinct()
+                .flatMap { f -> listOfNotNull(f, rears.firstOrNull { kotlin.math.abs(at(it) - at(f)) <= 3 }) }.map { it.name }
+            p(c).edit().putString("picks", picks.joinToString("/")).apply()
+        }
+        for (name in picks) for (l in listOf("a", "b", "c")) {
+            val f = File(dir(c), name)
+            val to = name.replaceFirst("trip_", "test_${l}_")
+            if (p(c).getBoolean(to, false) || !f.exists()) continue
+            shrink(c, f, to, l, stopped) ?: return
+            p(c).edit().putBoolean(to, true).apply()
+        }
+        p(c).edit().putBoolean("tested", true).apply()
+    }
+
     fun shrinkAll(c: Context, stopped: () -> Boolean) {
+        sizeTest(c, stopped)
         for (f in copied(c)) {
             if (stopped()) return
-            val out = File(small(c), f.name)
-            val began = System.currentTimeMillis()
-            var problem: String? = null
-            // H.265 looks better at this size; H.264 is the fallback.
-            for (mime in listOf(MimeTypes.VIDEO_H265, MimeTypes.VIDEO_H264)) {
-                out.delete()
-                problem = PcClips.shrink(c, f, out, mime, stopped)
-                if (stopped()) { out.delete(); return }
-                if (problem == null && out.length() > 0) break
-                Log.add("Trip footage: ${f.name} as $mime: $problem")
-            }
-            if (problem == null && out.length() > 0) {
-                Log.add("Trip footage: ${f.name} ${f.length() shr 20} MB -> ${out.length() shr 20} MB in ${(System.currentTimeMillis() - began) / 1000} s")
-                Drive.enqueue(c, Uri.fromFile(out), f.name, out.length())
-            } else out.delete()
+            shrink(c, f, f.name, level(c), stopped) ?: return
             f.delete() // the original is still on the camera
         }
     }
