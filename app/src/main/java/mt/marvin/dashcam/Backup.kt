@@ -29,7 +29,7 @@ object Backup {
     const val FILE_NAME = "Mazda 2 backup.json.gz"
 
     /** GPS points, one file per source; restoring adds the lines this phone doesn't have. */
-    private val FILES = listOf("trips.csv", "live.csv", "volts.csv")
+    private val FILES = listOf("trips.csv", "live.csv", "volts.csv", "bt.csv")
 
     private fun p(c: Context) = c.getSharedPreferences("backup", Context.MODE_PRIVATE)
     private fun prefs(c: Context, name: String) = c.getSharedPreferences(name, Context.MODE_PRIVATE)

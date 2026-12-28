@@ -100,6 +100,7 @@ class CarBluetooth : BroadcastReceiver() {
         val dev: BluetoothDevice = i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE) ?: return
         if (dev.address != CarSync.car(c)) return
         val on = i.action == BluetoothDevice.ACTION_ACL_CONNECTED
+        try { Trips.addBluetooth(c, on) } catch (e: Exception) { Log.add("Trips: $e") }
         Log.add("Car Bluetooth ${if (on) "connected" else "disconnected"}")
         try {
             if (on) c.startForegroundService(Intent(c, CarSyncService::class.java).setAction("on"))

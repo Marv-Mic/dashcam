@@ -9,10 +9,13 @@ import java.time.ZoneId
  * so on every connection the chosen ones are checked and put back, and anything that changed is written in the log.
  */
 object Keep {
-    /** Low impact sensitivity, a short delay before parking mode, and no impact alert after parking. */
-    val PARKING = listOf(8204 to 1, 8233 to 1, 9349 to 0)
-    /** Also the parking mode (8205), but only once it's been picked in the app: the preset doesn't touch it. */
-    private val KEPT = PARKING.map { it.first }.toSet() + 8205
+    /**
+     * Films all the time at a low bitrate, so a knock is there with what came before it and only knocks are locked.
+     * At 12.2 V it falls asleep and wakes on impact only. Medium impact sensitivity, 90 s delay, no alert afterwards.
+     * The cut-off and the kind of hybrid go first: the camera only takes hybrid mode once those are set.
+     */
+    val PARKING = listOf(9343 to 2, 8232 to 0, 9341 to 0, 8205 to 1, 8204 to 2, 8233 to 1, 9349 to 0)
+    private val KEPT = PARKING.map { it.first }
 
     private fun p(c: Context) = c.getSharedPreferences("keep", Context.MODE_PRIVATE)
 
