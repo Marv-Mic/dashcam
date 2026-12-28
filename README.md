@@ -1,0 +1,1 @@
+Short test clips for judging compression. From "City Driving 4K - Kraków Poland 2024" by Relaxing Roads 4K, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), via [Wikimedia Commons](https://upload.wikimedia.org/wikipedia/commons/9/98/City_Driving_4K-_Krak%C3%B3w_Poland_2024.webm). Changes: cut to 10 seconds, scaled to 720p, 30 fps, sound removed, compressed.
