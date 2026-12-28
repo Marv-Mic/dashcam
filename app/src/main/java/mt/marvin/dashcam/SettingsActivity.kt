@@ -404,11 +404,12 @@ class SettingsActivity : Activity() {
         val b = card()
         val done = Backup.lastDone(c)
         val problem = Backup.lastProblem(c)
-        b.addView(Ui.text(c, when {
+        val state = Ui.text(c, when {
             !Drive.on(c) -> "Automatic backup is off"
             done == 0L -> "No backup in Google Drive yet"
             else -> "Backed up " + java.time.Instant.ofEpochMilli(done).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM, HH:mm"))
-        }, 15f, bold = true))
+        }, 15f, bold = true)
+        b.addView(state)
         b.addView(Ui.text(c, "Trips, fuel log, battery voltage, parking spot and app settings. Not the videos.", 13f, R.color.muted).apply { setPadding(0, dp(6), 0, 0) })
         b.addView(Ui.text(c, if (Drive.on(c)) "Goes to your own Drive › Mazda 2 app › Backups after each drive, on Wi-Fi only." else "Connect Google Drive above and it backs up after each drive, on Wi-Fi only. Until then, save a file yourself.", 13f, R.color.muted).apply { setPadding(0, dp(6), 0, 0) })
         if (Drive.on(c) && problem.isNotEmpty()) b.addView(Ui.text(c,
@@ -417,7 +418,26 @@ class SettingsActivity : Activity() {
             b.addView(Ui.button(c, text, primary) { f() }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
         if (Drive.on(c)) add("Back up now", primary = true) {
             if (!Backup.hasData(c)) Ui.toast(c, "Nothing to back up yet")
-            else { Backup.schedule(applicationContext, now = true); Ui.toast(c, "Backing up as soon as you're on Wi-Fi") }
+            else {
+                val before = Backup.lastDone(c)
+                Backup.schedule(applicationContext, now = true)
+                state.text = "Backing up…"
+                var checks = 0
+                val watch = object : Runnable {
+                    override fun run() {
+                        if (isDestroyed) return
+                        val at = Backup.lastDone(c)
+                        val trouble = Backup.lastProblem(c)
+                        when {
+                            at != before -> state.text = "Backed up just now"
+                            ++checks < 30 -> state.postDelayed(this, 1000)
+                            trouble.isNotEmpty() -> state.text = "Backup didn't work: $trouble"
+                            else -> state.text = "Not backed up yet. It'll go by itself once Wi-Fi is available."
+                        }
+                    }
+                }
+                state.postDelayed(watch, 1000)
+            }
         }
         add("Save a backup file") {
             startActivityForResult(android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT)
