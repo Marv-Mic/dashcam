@@ -25,8 +25,11 @@ object Park {
 
     @Synchronized fun save(c: Context, lat: Double, lon: Double, epoch: Long) {
         if (lat == 0.0 && lon == 0.0) return
+        // A camera clock that runs ahead must not block the real parking spot, neither as the new one nor as the old one.
+        val now = System.currentTimeMillis() / 1000
+        if (epoch > now + 120) return
         val cur = get(c)
-        if (cur != null && cur.epoch > epoch) return
+        if (cur != null && cur.epoch > epoch && cur.epoch <= now + 120) return
         p(c).edit().putFloat("lat", lat.toFloat()).putFloat("lon", lon.toFloat()).putLong("t", epoch).apply()
         ParkWidget.refresh(c)
     }

@@ -114,6 +114,7 @@ class CarSyncService : Service(), Cam.Listener {
         private const val MAX_REJOINS = 5
     }
     @Volatile private var driving = false
+    @Volatile private var joinedOnce = false // this drive
     @Volatile private var drive = 0 // counts Bluetooth connects, so a brief drop can't leave two sets of retries
     private var awake: PowerManager.WakeLock? = null
 
@@ -127,7 +128,7 @@ class CarSyncService : Service(), Cam.Listener {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         if (i?.action == "off") { finish(); return START_NOT_STICKY }
         if (!running) {
-            running = true; driving = true
+            running = true; driving = true; joinedOnce = false
             val me = ++drive
             // With the screen off the phone would doze through the waits below, and nothing would be said.
             if (awake == null) awake = getSystemService(PowerManager::class.java)
@@ -167,7 +168,7 @@ class CarSyncService : Service(), Cam.Listener {
     override fun onNeedWifiPanel() { Log.add("Auto-sync: camera Wi-Fi not known yet, connect once from the app"); finish() }
     override fun onIdle() {}
     override fun onFailed(text: String) = Log.add("Auto-sync: $text")
-    override fun onConnected() = Log.add("Auto-sync: connected to the dashcam")
+    override fun onConnected() { joinedOnce = true; Log.add("Auto-sync: connected to the dashcam") }
 
     /** Still in this drive and not on the camera's Wi-Fi yet. */
     private fun waiting(me: Int) = running && me == drive && !Cam.joined && !Cam.connected
@@ -184,7 +185,8 @@ class CarSyncService : Service(), Cam.Listener {
 
     /** Joins the camera again. Asks it to turn its Wi-Fi on when a plain rejoin didn't help. */
     private fun rejoin(me: Int, attempt: Int) {
-        Thread.sleep(10_000)
+        // Android stops looking after a while. If the camera was never found, look again straight away.
+        Thread.sleep(if (joinedOnce) 10_000 else 1_000)
         if (!driving || me != drive || Cam.connected || Cam.joining) return
         Log.add("Auto-sync: joining the camera again ($attempt/$MAX_REJOINS)")
         if (attempt > 1) CarSync.say(applicationContext) { waiting(me) }
@@ -240,7 +242,11 @@ class CarSyncService : Service(), Cam.Listener {
                 Thread.sleep(5_000)
             }
         } finally {
-            last?.let { Park.update(applicationContext, it) }
+            last?.let {
+                Park.update(applicationContext, it)
+                val at = java.time.Instant.ofEpochSecond(Park.get(applicationContext)?.epoch ?: 0).atZone(java.time.ZoneId.systemDefault()).toLocalTime().withNano(0)
+                Log.add("Auto-sync: parking spot saved, from $at")
+            } ?: Log.add("Auto-sync: no position this drive, parking spot not changed")
             Log.add("Auto-sync: logged $count positions live ($misses readings without one)")
             Trips.onChange?.invoke()
             Backup.schedule(applicationContext)

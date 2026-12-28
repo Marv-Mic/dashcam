@@ -35,13 +35,19 @@ object Log {
     private var repeats = 0
 
     private fun put(s: String) {
-        val line = "${LocalDateTime.now().format(fmt)} $s".replace('\n', ' ')
+        val line = hide("${LocalDateTime.now().format(fmt)} $s".replace('\n', ' '))
         lines.addLast(line)
         while (lines.size > 300) lines.removeFirst()
         try { file?.appendText("$line\n") } catch (_: Exception) {}
     }
 
-    @Synchronized fun text() = lines.joinToString("\n")
+    /** For the report: without the Wi-Fi password, and without routine answers and per-clip lines unless [full]. */
+    @Synchronized fun text(full: Boolean = false) = lines
+        .filter { full || !(ROUTINE.containsMatchIn(it)) }
+        .joinToString("\n") { hide(it) }
+
+    private val ROUTINE = Regex("GET \\S+ -> 200|positions kept$|Frame thumbnail .*: ok|: not a picture")
+    private fun hide(s: String) = s.replace(Regex("<PASSPHRASE>[^<]*"), "<PASSPHRASE>(hidden)")
 
     /** Calls each part of the camera interface and writes down what came back. */
     fun runTest(full: Boolean = false): String {
