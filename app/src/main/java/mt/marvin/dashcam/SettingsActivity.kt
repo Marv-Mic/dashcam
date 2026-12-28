@@ -68,6 +68,13 @@ class SettingsActivity : Activity() {
         t.addView(testOut)
         col.addView(t)
 
+        // Parking sounds
+        col.addView(Ui.label(c, "TEACH IT REAL BUMPS"))
+        val sc = card()
+        sc.addView(Ui.text(c, "Collects the sound, position and sensor records of your 20 newest locked parking clips, without the video, so real bumps can be told from false alarms. Stay near the car until it's done, then send the file to me.", 14f, R.color.muted))
+        sc.addView(Ui.button(c, "Collect parking sounds", primary = true) { b -> collectSounds(b as android.widget.TextView) }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+        col.addView(sc)
+
         // Wi-Fi
         col.addView(Ui.label(c, "DASHCAM WI-FI"))
         val w = card()
@@ -335,6 +342,28 @@ class SettingsActivity : Activity() {
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
         super.onRequestPermissionsResult(code, perms, res)
         if (code == 11 && res.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) pickCar()
+    }
+
+    private fun collectSounds(b: android.widget.TextView) {
+        if (!Cam.connected) { Ui.toast(this, "Connect to the dashcam first"); return }
+        b.isEnabled = false
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        thread {
+            val r = try { Result.success(Samples.collect(applicationContext) { s -> runOnUiThread { b.text = s } }) }
+                catch (e: Exception) { Log.add("Samples failed: $e"); Result.failure(e) }
+            runOnUiThread {
+                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                b.isEnabled = true
+                b.text = "Collect parking sounds"
+                r.onFailure { Ui.toast(this, "That didn't work: ${it.message}") }
+                r.onSuccess { (uri, n) ->
+                    Ui.toast(this, "$n clips collected. The file is also in Downloads.")
+                    if (!isFinishing) startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND)
+                        .setType("application/zip").putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION), "Send parking sounds"))
+                }
+            }
+        }
     }
 
     private fun backupCard(): View {
