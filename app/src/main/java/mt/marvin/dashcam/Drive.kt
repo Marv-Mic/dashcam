@@ -77,7 +77,13 @@ object Drive {
     // ------------------------------------------------------------------ upload
 
     /** Returns the number of clips finished, or throws. stop() is checked between chunks. */
-    fun run(c: Context, net: Network, stop: () -> Boolean): Int {
+    fun run(c: Context, net: Network, stop: () -> Boolean): Int = synchronized(uploading) { runLocked(c, net, stop) }
+
+    // Adding a clip while one uploads makes Android restart the job. The new run waits here for the
+    // old one to let go, then reads the queue afresh, so the same clip is never sent twice.
+    private val uploading = Any()
+
+    private fun runLocked(c: Context, net: Network, stop: () -> Boolean): Int {
         var finished = 0
         for (item in items(c)) {
             if (stop()) break
