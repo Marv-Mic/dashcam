@@ -104,7 +104,7 @@ class SettingsActivity : Activity() {
         // Parking sounds
         col.addView(Ui.label(c, "TEACH IT REAL BUMPS"))
         val sc = card()
-        sc.addView(Ui.text(c, "Collects the sound, position and sensor records of your 20 newest locked parking clips, without the video, so real bumps can be told from false alarms. Stay near the car until it's done, then send the file to me.", 14f, R.color.muted))
+        sc.addView(Ui.text(c, "Collects the sound, position and sensor records of your 20 newest locked parking clips, without the video, so real bumps can be told from false alarms. Stay near the car until it's done. The file then uploads to your Google Drive by itself on Wi-Fi.", 14f, R.color.muted))
         sc.addView(Ui.button(c, "Collect parking sounds", primary = true) { b -> collectSounds(b as android.widget.TextView) }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
         col.addView(sc)
 
@@ -397,10 +397,14 @@ class SettingsActivity : Activity() {
                 b.text = "Collect parking sounds"
                 r.onFailure { Ui.toast(this, "That didn't work: ${it.message}") }
                 r.onSuccess { (uri, n) ->
-                    Ui.toast(this, "$n clips collected. The file is also in Downloads.")
-                    if (!isFinishing) startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND)
+                    thread { try { Samples.send(applicationContext) } catch (e: Exception) { Log.add("Samples: $e") } }
+                    fun share() = startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND)
                         .setType("application/zip").putExtra(android.content.Intent.EXTRA_STREAM, uri)
                         .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION), "Send parking sounds"))
+                    if (!isDestroyed) android.app.AlertDialog.Builder(this).setTitle("$n clips collected")
+                        .setMessage("Saved in your phone's Downloads as \"Mazda 2 parking sounds\"." + if (Drive.on(this)) "\n\nNothing else to do: it uploads to your Google Drive by itself once you're on Wi-Fi." else "")
+                        .setPositiveButton("Done", null)
+                        .setNeutralButton("Share it myself") { _, _ -> share() }.show()
                 }
             }
         }

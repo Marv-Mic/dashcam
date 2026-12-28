@@ -15,6 +15,19 @@ object Samples {
     private const val DRIVING = 2
     private const val MAX_BYTES = 20L * 1024 * 1024
 
+    private const val NAME = "Mazda 2 parking sounds"
+
+    /** Queues every sounds file still in Downloads for Google Drive. It goes on Wi-Fi and leaves the phone once Google has it. */
+    fun send(c: Context) {
+        if (!Drive.on(c)) return
+        c.contentResolver.query(MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.Downloads._ID, MediaStore.Downloads.DISPLAY_NAME, MediaStore.Downloads.SIZE),
+            "${MediaStore.Downloads.DISPLAY_NAME} LIKE ?", arrayOf("$NAME%.zip"), null)?.use { q ->
+            while (q.moveToNext()) if (q.getLong(2) > 0)
+                Drive.enqueue(c, android.content.ContentUris.withAppendedId(MediaStore.Downloads.EXTERNAL_CONTENT_URI, q.getLong(0)), q.getString(1), q.getLong(2))
+        }
+    }
+
     /** Writes a zip to Downloads and returns it with the number of clips in it. */
     fun collect(c: Context, progress: (String) -> Unit): Pair<Uri, Int> {
         progress("Reading the clip list…")
@@ -22,7 +35,7 @@ object Samples {
         val clips = front.filter { it.parking && it.locked }.take(PARKED) + front.filter { !it.parking }.drop(1).take(DRIVING)
         if (clips.isEmpty()) throw IllegalStateException("No parking clips on the camera")
         val uri = c.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
-            put(MediaStore.Downloads.DISPLAY_NAME, "Mazda 2 parking sounds.zip")
+            put(MediaStore.Downloads.DISPLAY_NAME, "$NAME ${java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HHmm"))}.zip")
             put(MediaStore.Downloads.MIME_TYPE, "application/zip")
         }) ?: throw java.io.IOException("Couldn't make a file in Downloads")
         var got = 0

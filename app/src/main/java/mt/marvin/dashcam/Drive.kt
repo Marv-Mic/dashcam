@@ -137,7 +137,7 @@ object Drive {
 
     /** Asks the owner's script to open an upload into Drive › Mazda 2 app › Dashcam clips. */
     private fun start(c: Context, net: Network, item: Item): String {
-        val body = JSONObject().put("action", "start").put("name", item.name).put("size", item.size).put("mime", "video/mp4").toString()
+        val body = JSONObject().put("action", "start").put("name", item.name).put("size", item.size).put("mime", if (item.name.endsWith(".zip")) "application/zip" else "video/mp4").toString()
         val out = post(net, c.driveUrl, body)
         val o = JSONObject(out)
         val free = o.optLong("free", -1)
