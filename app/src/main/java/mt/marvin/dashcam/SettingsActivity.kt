@@ -150,7 +150,13 @@ class SettingsActivity : Activity() {
 
         // Google Drive
         intent?.data?.getQueryParameter("u")?.let { u ->
-            if (u.startsWith("https://script.google.com/")) { c.driveUrl = u; Ui.toast(c, "Google Drive connected") }
+            // Any web page can open this link, so nothing changes until you say yes.
+            intent.data = null
+            if (u.startsWith("https://script.google.com/") && u != c.driveUrl) android.app.AlertDialog.Builder(this)
+                .setTitle(if (Drive.on(c)) "Change where your clips go?" else "Connect Google Drive?")
+                .setMessage("Your clips and backups, including where you've driven, will be sent to this address. Only connect if you just opened your own \"Mazda 2 → Google Drive\" page.\n\n" + u.take(200))
+                .setPositiveButton("Connect") { _, _ -> c.driveUrl = u; Ui.toast(c, "Google Drive connected"); recreate() }
+                .setNegativeButton("Cancel", null).show()
         }
         col.addView(Ui.label(c, "GOOGLE DRIVE"))
         val dv = card()
