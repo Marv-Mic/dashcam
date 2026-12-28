@@ -47,7 +47,6 @@ object Log {
         .joinToString("\n") { hide(it) }
 
     private val ROUTINE = Regex("GET \\S+ -> 200|positions kept$|Frame thumbnail .*: ok|: not a picture")
-    private fun hide(s: String) = s.replace(Regex("<PASSPHRASE>[^<]*"), "<PASSPHRASE>(hidden)")
 
     /** Calls each part of the camera interface and writes down what came back. */
     fun runTest(full: Boolean = false): String {
@@ -183,7 +182,7 @@ object Log {
         return r.toString()
     }
 
-    private fun hide(s: String) = s.replace(Regex("(?i)<(PASSPHRASE|PASSWORD|PASSWD|PWD)>[^<]*<"), "<$1>(hidden)<")
+    private fun hide(s: String) = s.replace(Regex("(?i)<(PASSPHRASE|PASSWORD|PASSWD|PWD)>[^<]*"), "<$1>(hidden)")
 
     fun share(c: Context, test: String) {
         val body = "Mazda 2 app test report (build ${Updater.current(c)})\n\n$test\n\nRecent camera log:\n${text()}"
