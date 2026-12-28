@@ -515,7 +515,7 @@ function origText(text) {
   if (!W) return;
   const here = sides(W.list.slice(Math.max(0, W.i), Math.max(0, W.i) + 1)).map(f => (orig[f.name] || {}).s), all = sides(moment()), left = all.filter(f => !orig[f.name] || orig[f.name].s === 'gone');
   $('origstate').textContent = here.includes('want') ? 'Original: waiting for your phone' : here.includes('gone') ? 'Original: too late, the camera recorded over it' : here.includes('saved') ? 'Original: in your phone\u2019s gallery' : '';
-  $('around').replaceChildren(...[[0, 'This minute'], [1, '3 minutes'], [2, '5 minutes']].map(([n, t]) => { const b = el('button', n === W.around ? 'on' : '', t); b.onclick = () => { W.around = n; origText(); }; return b; }));
+  $('around').replaceChildren(...[[0, '1 minute'], [1, '3 minutes'], [2, '5 minutes']].map(([n, t]) => { const b = el('button', n === W.around ? 'on' : '', t); b.onclick = () => { W.around = n; origText(); }; return b; }));
   const gb = left.reduce((a, f) => a + (/F\.mp4$/i.test(f.name) ? .3 : .2), 0);
   $('keeporig').disabled = !!text || PREVIEW || !left.length;
   $('keeporig').textContent = text || (left.length ? `Save the original (about ${gb.toFixed(1)} GB)` : 'Already asked for');
