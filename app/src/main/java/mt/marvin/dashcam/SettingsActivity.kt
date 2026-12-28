@@ -262,8 +262,8 @@ class SettingsActivity : Activity() {
                     addView(b)
                 }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) })
                 if (Keep.PARKING.any { (id, v) -> (s[id] ?: v) != v }) camBox.addView(card().apply {
-                    addView(Ui.text(this@SettingsActivity, "Parking without the door-slam nagging", 15f, bold = true))
-                    addView(Ui.text(this@SettingsActivity, "Keeps parking mode on. Sets impact sensitivity when parked to Low, waits 90 s after you switch off, and stops the \"impact detected\" announcement when you come back.", 13f, R.color.muted).apply { setPadding(0, dp(4), 0, dp(10)) })
+                    addView(Ui.text(this@SettingsActivity, "Best parking setup", 15f, bold = true))
+                    addView(Ui.text(this@SettingsActivity, "Films quietly the whole time you're parked, so a knock is saved with what happened before it, and only knocks are locked, not passing cars. When the car battery drops to 12.2 V the camera sleeps and wakes only on an impact. Waits 90 s after you switch off, with no \"impact detected\" announcement. Needs the hardwire kit.", 13f, R.color.muted).apply { setPadding(0, dp(4), 0, dp(10)) })
                     val b = Ui.button(this@SettingsActivity, "Apply", primary = true) {}
                     b.setOnClickListener {
                         b.text = "Applying…"

@@ -23,6 +23,20 @@ object Log {
         file = f
     }
 
+    /** When the car's Bluetooth connected (1) or disconnected (0), from the log kept on the phone. */
+    @Synchronized fun bluetooth(c: android.content.Context): List<Pair<Long, Int>> {
+        val f = java.io.File(c.filesDir, "log.txt")
+        if (!f.exists()) return emptyList()
+        val now = LocalDateTime.now(); val dated = DateTimeFormatter.ofPattern("yyyy d MMM HH:mm:ss")
+        return f.readLines().filter { "Car Bluetooth " in it }.mapNotNull { l ->
+            try {
+                var t = LocalDateTime.parse("${now.year} " + l.substringBefore(" Car Bluetooth"), dated)
+                if (t > now) t = t.minusYears(1)
+                t.atZone(java.time.ZoneId.systemDefault()).toEpochSecond() to (if ("disconnected" in l) 0 else 1)
+            } catch (_: Exception) { null }
+        }
+    }
+
     @Synchronized fun add(s: String) {
         // The same thing over and over is written once, then counted.
         if (s == last) { repeats++; return }

@@ -43,17 +43,6 @@ object Trips {
         return Align.merge(load(file(c)), load(liveFile(c)))
     }
 
-    private fun split(pts: List<Gps.Point>): List<List<Gps.Point>> {
-        val out = ArrayList<List<Gps.Point>>()
-        var cur = ArrayList<Gps.Point>()
-        for (p in pts) {
-            if (cur.isNotEmpty() && p.epoch - cur.last().epoch > 600) { out += cur; cur = ArrayList() }
-            cur += p
-        }
-        if (cur.isNotEmpty()) out += cur
-        return out
-    }
-
     private fun liveFile(c: Context) = File(c.filesDir, "live.csv")
 
     /** One position logged while driving. */
@@ -73,9 +62,28 @@ object Trips {
         f.appendText(pts.joinToString("") { "${it.epoch},${"%.6f".format(java.util.Locale.US, it.lat)},${"%.6f".format(java.util.Locale.US, it.lon)},${"%.0f".format(java.util.Locale.US, it.kmh)}\n" })
     }
 
-    /** Group points into drives: a gap of more than 10 minutes starts a new trip. */
+    // ---- when the car's Bluetooth came (1) and went (0): the surest sign of where a trip starts and ends
+    private fun btFile(c: Context) = File(c.filesDir, "bt.csv")
+
+    @Synchronized fun addBluetooth(c: Context, on: Boolean) {
+        importBluetooth(c)
+        btFile(c).appendText("${System.currentTimeMillis() / 1000},${if (on) 1 else 0}\n")
+    }
+
+    /** The first time, takes what the camera log already has. */
+    private fun importBluetooth(c: Context) {
+        if (btFile(c).exists()) return
+        btFile(c).writeText(try { Log.bluetooth(c).joinToString("") { "${it.first},${it.second}\n" } } catch (_: Exception) { "" })
+    }
+
+    @Synchronized private fun stops(c: Context): List<LongRange> {
+        importBluetooth(c)
+        return Drives.stops(btFile(c).readLines().mapNotNull { l -> val p = l.split(','); (p[0].toLongOrNull() ?: return@mapNotNull null) to (p.getOrNull(1)?.toIntOrNull() ?: return@mapNotNull null) })
+    }
+
+    /** Group points into drives: the car switched off, or no movement for more than 10 minutes, ends a trip. */
     fun trips(c: Context): List<Trip> {
-        return split(all(c)).map { Trip(it) }.filter { it.points.size >= 3 && it.km >= 0.3 }.reversed()
+        return Drives.split(all(c), stops(c)).map { Trip(it) }.filter { it.points.size >= 3 && it.km >= 0.3 }.reversed()
     }
 
     /** Runs in the background after the clip list loads. Oldest clips first, as the camera overwrites those next. */
