@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><base target="_blank">
+<style>
+  :root { --bg:#f3f3f8; --fg:#1b1b1f; --card:#fff; --muted:#5e5e66; --line:#e3e2ea; --accent:#3d5f90; --chip:#d6e3ff; --chipfg:#001b3d; --lift:0 1px 2px #0001; color-scheme:light; }
+  @media (prefers-color-scheme:dark) { :root { --bg:#111114; --fg:#e5e1e6; --card:#1d1d22; --muted:#a5a3ab; --line:#313138; --accent:#a9c7ff; --chip:#264777; --chipfg:#d6e3ff; --lift:none; color-scheme:dark; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui,sans-serif; }
+  main { max-width:1360px; margin:0 auto; padding:28px 32px 56px; }
+  header { display:flex; align-items:center; gap:16px; margin-bottom:24px; }
+  h1 { margin:0; font-size:30px; line-height:1.15; font-weight:650; letter-spacing:-.02em; }
+  h2 { margin:0; font-size:18px; font-weight:600; }
+  .m { color:var(--muted); font-size:13px; }
+  .grow { flex:1; }
+  button, input { font:inherit; color:inherit; }
+  button { border:0; cursor:pointer; background:none; }
+  button:focus-visible, a:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .btn { padding:9px 18px; border-radius:20px; background:var(--chip); color:var(--chipfg); font-weight:550; }
+  .quiet { padding:9px 16px; border-radius:20px; color:var(--accent); font-weight:550; }
+  .quiet:hover { background:var(--bg); }
+  .card { background:var(--card); border-radius:20px; box-shadow:var(--lift); }
+  .stats { display:grid; grid-template-columns:repeat(4,1fr); margin-bottom:20px; }
+  .stats > div { padding:18px 24px; border-left:1px solid var(--line); }
+  .stats > div:first-child { border:0; }
+  .stats b { display:block; font-size:24px; line-height:1.3; font-weight:600; letter-spacing:-.01em; font-variant-numeric:tabular-nums; }
+  .stats a { color:var(--accent); }
+  .top { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; padding:16px 20px 16px 24px; }
+  .seg { display:flex; padding:3px; border-radius:20px; background:var(--bg); }
+  .seg button { padding:6px 16px; border-radius:17px; color:var(--muted); }
+  .seg .on { background:var(--chip); color:var(--chipfg); font-weight:550; }
+  .trips { display:grid; grid-template-columns:360px 1fr; align-items:start; border-top:1px solid var(--line); }
+  .list { padding:8px 12px 16px; }
+  .day { padding:14px 12px 4px; font-size:13px; font-weight:600; color:var(--muted); }
+  .trip { display:grid; grid-template-columns:1fr auto; column-gap:12px; width:100%; text-align:left; border-radius:14px; padding:9px 12px; font-variant-numeric:tabular-nums; }
+  .trip:hover { background:var(--bg); }
+  .trip.on { background:var(--chip); color:var(--chipfg); }
+  .trip.on .m { color:inherit; }
+  .trip span:nth-child(2n) { text-align:right; }
+  #more { display:block; margin:8px auto 0; }
+  .mapbox { position:sticky; top:16px; margin:16px 16px 16px 0; height:min(640px,calc(100vh - 32px)); border-radius:16px; overflow:hidden; background:var(--bg); }
+  #map { position:absolute; inset:0; }
+  #info { position:absolute; left:12px; top:12px; display:flex; align-items:center; gap:22px; padding:12px 12px 12px 20px; border-radius:16px; background:var(--card); box-shadow:0 2px 10px #0004; }
+  #info b { display:block; font-size:17px; font-weight:600; font-variant-numeric:tabular-nums; }
+  #key { position:absolute; inset:0; display:grid; place-content:center; justify-items:center; gap:12px; padding:24px; text-align:center; }
+  #key form { display:flex; gap:8px; } #key input { width:300px; max-width:50vw; padding:9px 14px; border:1px solid var(--line); border-radius:12px; background:var(--card); }
+  .low { display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-top:20px; align-items:start; }
+  .low .card { padding:20px 24px; } .low h2 { margin-bottom:14px; }
+  table { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+  td,th { text-align:right; padding:9px 0; font-weight:400; border-top:1px solid var(--line); } td:first-child,th:first-child { text-align:left; }
+  th { color:var(--muted); font-size:13px; border:0; padding-top:0; }
+  svg text { fill:var(--muted); font-size:12px; }
+  footer { display:flex; align-items:center; justify-content:center; gap:12px; margin-top:28px; }
+  [hidden] { display:none !important; }
+  @media (max-width:900px) { main { padding:20px 14px 40px; } .stats { grid-template-columns:1fr 1fr; } .stats > div { border:0; padding:14px 18px; } .trips,.low { grid-template-columns:1fr; } .mapbox { position:relative; top:0; order:-1; margin:12px 12px 0; height:360px; } #info { right:12px; gap:14px; flex-wrap:wrap; } }
+</style></head>
+<body><main>
+<header><div><h1>Mazda 2</h1><span class="m" id="when">Loading your backup…</span></div><span class="grow"></span><button class="btn" id="review">Review clips</button></header>
+<div id="page" hidden>
+  <section class="card stats" id="stats"></section>
+  <section class="card">
+    <div class="top"><h2>Trips</h2><span class="m" id="sum"></span><span class="grow"></span><div class="seg" id="chips"></div></div>
+    <div class="trips">
+      <div class="list"><div id="list"></div><button class="quiet" id="more"></button></div>
+      <div class="mapbox"><div id="map"></div><div id="info" hidden></div>
+        <div id="key" hidden><span id="keymsg"></span><form><input id="keyval" type="password" autocomplete="off" aria-label="Google Maps key" placeholder="Paste the Google Maps key"><button class="btn">Save</button></form></div></div>
+    </div>
+  </section>
+  <section class="low">
+    <div class="card"><h2>Car battery, last 30 days</h2><div id="volts"></div></div>
+    <div class="card"><h2>Fill-ups</h2><div id="fuel"></div></div>
+  </section>
+  <footer id="pick" hidden><span class="m">This is the new layout.</span><button class="btn" id="keep">Keep this layout</button></footer>
+</div></main>
+<script>
+const $ = id => document.getElementById(id);
+const dark = matchMedia('(prefers-color-scheme:dark)').matches;
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+const date = (t, o) => new Date(t * 1000).toLocaleDateString('en-GB', o || { weekday:'short', day:'numeric', month:'short' });
+const time = t => new Date(t * 1000).toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit' });
+
+const ranges = [['Week', 7], ['Month', 31], ['Year', 366], ['All', 1e6]];
+const PAGE = 8;
+let D, trips = [], range = 1, sel = -1, limit = PAGE, map, lines = [];
+const shown = () => trips.filter(t => Date.now() / 1000 - t.start < ranges[range][1] * 86400);
+
+function start(text) {
+  if (!text) { $('when').textContent = 'No backup yet. In the app: gear › Backup and new phone › Back up now.'; return; }
+  D = JSON.parse(text);
+  const v = D.view;
+  trips = v.trips.map(t => ({ start:Number(t.start), end:Number(t.end), km:Number(t.km), max:Number(t.max), p:t.p.map(q => [Number(q[0]), Number(q[1])]) }));
+  $('when').textContent = 'Backed up ' + date(D.made) + ', ' + time(D.made);
+  $('page').hidden = false;
+  stats(v); fuel(); volts(v.volts.map(r => [Number(r[0]), Number(r[1])]));
+  draw();
+  google.script.run.withSuccessHandler(m => {
+    $('pick').hidden = m.kept;
+    if (m.key) loadMap(m.key); else askKey(m.full ? 'This month\'s free map views are used up. The map is back next month.' : 'Add your Google Maps key to see the map.', m.full);
+  }).withFailureHandler(e => askKey('Could not load the map: ' + e.message, true)).mapSetup();
+}
+
+// The key is kept in your own script, never in this page's code.
+function askKey(text, noForm) { $('key').hidden = false; $('keymsg').textContent = text; $('key').querySelector('form').hidden = !!noForm; }
+$('key').querySelector('form').onsubmit = e => {
+  e.preventDefault();
+  const k = $('keyval').value.trim(); $('keyval').value = '';
+  google.script.run.withSuccessHandler(() => { $('key').hidden = true; if (window.google && google.maps) $('keymsg').textContent = 'Saved. Reload the page.', $('key').hidden = false; else loadMap(k); })
+    .withFailureHandler(x => askKey(x.message)).saveMapKey(k);
+};
+window.gm_authFailure = () => { $('map').hidden = true; askKey('Google did not accept the key. A new key can take a few minutes to start working, so try reloading first.'); };
+function loadMap(key) {
+  window.mapReady = () => {
+    const hide = [{ featureType:'poi', stylers:[{ visibility:'off' }] }, { featureType:'transit', stylers:[{ visibility:'off' }] }, { featureType:'road', elementType:'labels.icon', stylers:[{ visibility:'off' }] }];
+    const c = (color, elementType, featureType) => Object.assign({ elementType, stylers:[{ color }] }, featureType ? { featureType } : {});
+    const night = [c('#242f3e', 'geometry'), c('#9aa0a6', 'labels.text.fill'), c('#242f3e', 'labels.text.stroke'), c('#38414e', 'geometry', 'road'), c('#212a37', 'geometry.stroke', 'road'), c('#5f6670', 'geometry', 'road.highway'), c('#17263c', 'geometry', 'water')];
+    // The wheel scrolls the page; zoom with the buttons, a double-click or two fingers.
+    map = new google.maps.Map($('map'), { center:{ lat:35.9, lng:14.4 }, zoom:11, scrollwheel:false, gestureHandling:'greedy', streetViewControl:false, mapTypeControl:false, clickableIcons:false, styles:(dark ? night : []).concat(hide) });
+    drawMap();
+  };
+  const x = document.createElement('script');
+  x.src = 'https://maps.googleapis.com/maps/api/js?v=weekly&loading=async&callback=mapReady&key=' + encodeURIComponent(key);
+  x.onerror = () => askKey('Could not reach Google Maps.', true);
+  document.head.append(x);
+}
+
+function stats(v) {
+  const add = (name, big, small) => { const c = el('div'); c.append(el('span', 'm', name), el('b', '', big)); const s = el('span', 'm'); s.append(small || ''); c.append(s); $('stats').append(c); };
+  const week = trips.filter(t => Date.now() / 1000 - t.start < 7 * 86400), km = week.reduce((a, t) => a + t.km, 0);
+  add('Last 7 days', km.toFixed(0) + ' km', week.length + (week.length === 1 ? ' trip' : ' trips') + ' · ≈ €' + (km * Number(v.costPerKm)).toFixed(2));
+  add('Fuel use', v.lPer100 == null ? 'Not yet' : Number(v.lPer100).toFixed(1) + ' L/100 km', v.lPer100 == null ? 'Needs two full fill-ups' : 'Measured from your fill-ups');
+  const last = v.volts[v.volts.length - 1];
+  add('Car battery', last ? Number(last[1]).toFixed(1) + ' V' : 'No readings', last ? date(last[0]) + ', ' + time(last[0]) : '');
+  if (D.park) {
+    const a = el('a', '', 'Open in Google Maps');
+    a.href = 'https://www.google.com/maps/search/?api=1&query=' + Number(D.park.lat) + ',' + Number(D.park.lon);
+    add('Last known spot', date(D.park.t) + ', ' + time(D.park.t), a);
+  }
+}
+
+function fuel() {
+  const f = (D.fills || []).slice().sort((a, b) => b.odo - a.odo);
+  if (!f.length) { $('fuel').append(el('span', 'm', 'None yet.')); return; }
+  const t = el('table'), h = el('tr');
+  ['Date', 'Odometer', 'Litres', 'Paid'].forEach(x => h.append(el('th', '', x)));
+  t.append(h);
+  f.forEach(x => { const r = el('tr');
+    [date(x.t / 1000, { day:'numeric', month:'short', year:'numeric' }), Number(x.odo).toLocaleString('en-GB') + ' km', Number(x.l).toFixed(2) + (x.full === false ? ' (part)' : ''), '€' + Number(x.eur).toFixed(2)].forEach(y => r.append(el('td', '', y)));
+    t.append(r); });
+  $('fuel').append(t);
+}
+
+// One bar a day, from the lowest to the highest reading.
+function volts(all) {
+  const day0 = new Date(); day0.setHours(0, 0, 0, 0); day0.setDate(day0.getDate() - 29);
+  const days = {};
+  all.forEach(([t, v]) => { const d = new Date(t * 1000); d.setHours(0, 0, 0, 0); const i = Math.round((d - day0) / 864e5); if (i >= 0 && i < 30) { const x = days[i] || (days[i] = [v, v]); x[0] = Math.min(x[0], v); x[1] = Math.max(x[1], v); } });
+  const list = Object.entries(days);
+  if (!list.length) { $('volts').append(el('span', 'm', 'No readings in the last 30 days.')); return; }
+  const lo = Math.min(12, ...list.map(d => Math.floor(d[1][0]))), hi = Math.max(15, ...list.map(d => Math.ceil(d[1][1])));
+  const y = v => 170 - (v - lo) / (hi - lo) * 155, step = 460 / 30;
+  let s = '';
+  for (let v = lo; v <= hi; v++) s += `<line x1="36" x2="496" y1="${y(v)}" y2="${y(v)}" stroke="var(--muted)" stroke-opacity=".25"/><text x="0" y="${y(v) + 4}">${v} V</text>`;
+  for (const [i, [a, b]] of list) { const x = 36 + step * (Number(i) + .5); s += `<line x1="${x}" x2="${x}" y1="${y(a)}" y2="${y(b) - .5}" stroke="var(--accent)" stroke-width="8" stroke-linecap="round"><title>${date(day0 / 1000 + i * 86400 + 43200)}: ${a.toFixed(1)} to ${b.toFixed(1)} V</title></line>`; }
+  s += `<text x="36" y="194">${date(day0 / 1000, { day:'numeric', month:'short' })}</text><text x="496" y="194" text-anchor="end">Today</text>`;
+  $('volts').innerHTML = `<svg viewBox="0 0 500 200" width="100%" role="img" aria-label="Battery voltage per day, last 30 days">${s}</svg>`;
+}
+
+function select(i) { sel = sel === i ? -1 : i; if (sel >= limit) limit = sel + 1; draw(); }
+
+function draw() {
+  $('chips').replaceChildren(...ranges.map((r, i) => { const b = el('button', i === range ? 'on' : '', r[0]); b.setAttribute('aria-pressed', i === range); b.onclick = () => { range = i; sel = -1; limit = PAGE; draw(); }; return b; }));
+  const ts = shown(), km = ts.reduce((a, t) => a + t.km, 0), cost = Number(D.view.costPerKm);
+  $('sum').textContent = ts.length ? `${ts.length} trip${ts.length === 1 ? '' : 's'} · ${km.toFixed(0)} km · ≈ €${(km * cost).toFixed(2)}` : 'No trips in this period.';
+  const rows = []; let day = '';
+  ts.slice(0, limit).forEach((t, i) => {
+    const d = date(t.start, { weekday:'long', day:'numeric', month:'long' });
+    if (d !== day) rows.push(el('div', 'day', day = d));
+    const b = el('button', 'trip' + (i === sel ? ' on' : ''));
+    b.append(el('span', '', `${time(t.start)} – ${time(t.end)}`), el('span', '', t.km.toFixed(1) + ' km'), el('span', 'm', `max ${t.max.toFixed(0)} km/h`), el('span', 'm', '≈ €' + (t.km * cost).toFixed(2)));
+    b.onclick = () => select(i); rows.push(b);
+  });
+  $('list').replaceChildren(...rows);
+  $('more').hidden = ts.length <= limit;
+  $('more').textContent = `Show more (${ts.length - limit} left)`;
+  $('more').onclick = () => { limit += 20; draw(); };
+  const t = ts[sel];
+  $('info').hidden = !t;
+  if (t) {
+    const cell = (a, b) => { const c = el('div'); c.append(el('span', 'm', a), el('b', '', b)); return c; };
+    const all = el('button', 'quiet', 'Show all'); all.onclick = () => select(sel);
+    $('info').replaceChildren(cell(date(t.start), t.km.toFixed(1) + ' km'), cell('Time', Math.round((t.end - t.start) / 60) + ' min'), cell('Top speed', t.max.toFixed(0) + ' km/h'), cell('Fuel', '≈ €' + (t.km * cost).toFixed(2)), all);
+  }
+  drawMap();
+}
+
+function drawMap() {
+  if (!map) return;
+  lines.forEach(l => l.setMap(null)); lines = [];
+  const bounds = new google.maps.LatLngBounds();
+  shown().forEach((t, i) => { const on = i === sel, path = t.p.map(q => ({ lat:q[0], lng:q[1] }));
+    // Small arrows inside the selected line show the direction.
+    const l = new google.maps.Polyline({ map, path, zIndex:on ? 1 : 0, strokeColor:css('--accent'), strokeWeight:on ? 6 : 4, strokeOpacity:sel < 0 || on ? .9 : .25,
+      icons:on ? [{ repeat:'64px', offset:'32px', icon:{ path:'M -2.2 1.2 L 0 -1.4 L 2.2 1.2', scale:1, strokeColor:css('--card'), strokeOpacity:1, strokeWeight:1.3, fillOpacity:0 } }] : [] });
+    l.addListener('click', () => select(i));
+    lines.push(l); if (sel < 0 || on) path.forEach(q => bounds.extend(q)); });
+  if (!bounds.isEmpty()) map.fitBounds(bounds, { top:sel < 0 ? 32 : 96, right:48, bottom:32, left:48 });
+}
+
+$('keep').onclick = () => google.script.run.withSuccessHandler(() => { $('pick').hidden = true; }).keepNewLayout();
+$('review').onclick = () => google.script.run.withSuccessHandler(u => open(u + '?page=review', '_top')).pageUrl();
+google.script.run.withSuccessHandler(start).withFailureHandler(e => { $('when').textContent = 'Could not load: ' + e.message; }).loadBackup();
+</script>
+</body></html>

@@ -22,8 +22,9 @@ function isOwner_() {
 
 function doGet(e) {
   if (isOwner_() && !(e && e.parameter && e.parameter.connect)) {
-    const review = e && e.parameter && e.parameter.page === 'review';
-    return HtmlService.createHtmlOutputFromFile(review ? 'Review' : 'View').setTitle(review ? 'Clip review' : 'Mazda 2')
+    const page = e && e.parameter && e.parameter.page, review = page === 'review';
+    const fresh = page === 'new' || PropertiesService.getScriptProperties().getProperty('NEW_LAYOUT') === 'yes';
+    return HtmlService.createHtmlOutputFromFile(review ? 'Review' : fresh ? 'New' : 'View').setTitle(review ? 'Clip review' : 'Mazda 2')
       .addMetaTag('viewport', 'width=device-width,initial-scale=1');
   }
   return connectPage_();
@@ -34,6 +35,31 @@ function loadBackup() {
   if (!isOwner_()) throw new Error('Only the owner can open this.');
   const f = backupFile_();
   return f ? Utilities.ungzip(f.getBlob().setContentType('application/x-gzip')).getDataAsString('UTF-8') : '';
+}
+
+// Google's map for the trips page. The key stays in the script's properties. Map views are counted and stop at
+// 5,000 a month, half of Google's free 10,000, so the page can never cost anything.
+const MAP_VIEWS = 5000;
+function mapSetup() {
+  if (!isOwner_()) throw new Error('Only the owner can open this.');
+  const p = PropertiesService.getScriptProperties(), key = p.getProperty('MAPS_KEY') || '', kept = p.getProperty('NEW_LAYOUT') === 'yes';
+  if (!key) return { key: '', full: false, kept: kept };
+  const month = Utilities.formatDate(new Date(), 'America/Los_Angeles', 'yyyy-MM'); // Google counts months in Pacific time
+  const seen = (p.getProperty('MAP_VIEWS') || '').split(' '), n = seen[0] === month ? Number(seen[1]) : 0;
+  if (n >= MAP_VIEWS) return { key: '', full: true, kept: kept };
+  p.setProperty('MAP_VIEWS', month + ' ' + (n + 1));
+  return { key: key, full: false, kept: kept };
+}
+
+function saveMapKey(key) {
+  if (!isOwner_()) throw new Error('Only the owner can do this.');
+  if (!/^[\w.-]{30,80}$/.test(String(key))) throw new Error('That does not look like a Google Maps key.');
+  PropertiesService.getScriptProperties().setProperty('MAPS_KEY', String(key));
+}
+
+function keepNewLayout() {
+  if (!isOwner_()) throw new Error('Only the owner can do this.');
+  PropertiesService.getScriptProperties().setProperty('NEW_LAYOUT', 'yes');
 }
 
 // The review page: the clips in Drive, the labels so far, and the address of the trips page.
