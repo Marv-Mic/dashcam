@@ -44,8 +44,8 @@ const call = (name, ...a) => new Promise((ok, no) => google.script.run.withSucce
 
 (async () => {
   try {
-    const trips = JSON.parse(await call('tripFootage', false)).files.filter(f => /F\.mp4$/i.test(f.name)).sort((a, b) => a.name < b.name ? 1 : -1);
-    if (trips.length > 3) [1, 2].forEach(i => sources.unshift(own(trips[Math.floor(trips.length * i / 3)], 'Your drive ' + (3 - i), 'Your own drive. The Drive copy was already shrunk once, so "Best" is not the camera\'s original.')));
+    const trips = JSON.parse(await call('tripFootage', false)).test.filter(f => /^test_a_.*F\.mp4$/i.test(f.name)).sort((a, b) => a.name < b.name ? 1 : -1);
+    trips.forEach((t, i) => sources.unshift(own(t, 'Your drive ' + (trips.length - i), 'Your own drive. The Drive copy was already shrunk once, so "Best" is not the camera\'s original.')));
     const parked = JSON.parse(await call('tripFootage', true)).files.filter(f => f.size > 12e6);
     const day = parked.find(f => /_1[123]\d{4}_/.test(f.name)) || parked[0];
     if (day) sources.push(own(day, 'Your parked car', 'Your parked car. The Drive copy was already shrunk once, so "Best" is not the camera\'s original. A still scene compresses far better than driving, so don\'t judge by this one alone.'));

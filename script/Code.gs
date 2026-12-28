@@ -92,7 +92,53 @@ function tripFootage(preview) {
   if (!isOwner_()) throw new Error('Only the owner can open this.');
   if (preview) return JSON.stringify({ files: files_(folderId_(FOLDER_PATH)).filter(f => /F\.mp4$/i.test(f.name)) });
   cleanTrips_();
-  return JSON.stringify({ limit: tripLimit_() / 1e9, test: files_(folderId_(TEST_PATH)), files: files_(folderId_(TRIPS_PATH)).concat(files_(folderId_(KEPT_PATH)).map(f => Object.assign(f, { kept: true }))) });
+  return JSON.stringify({ limit: tripLimit_() / 1e9, keeps: keeps_(), seen: Number(PropertiesService.getScriptProperties().getProperty('KEEPS_SEEN') || 0), test: files_(folderId_(TEST_PATH)), files: files_(folderId_(TRIPS_PATH)).concat(files_(folderId_(KEPT_PATH)).map(f => Object.assign(f, { kept: true }))) });
+}
+
+// ---- "Keep": the camera's originals of a moment, saved to the phone
+// The phone asks for this list with a key it made itself. The first key to arrive is remembered (only its fingerprint);
+// any other key is refused. All it can ever get is the names of clips waiting to be saved.
+function keeps_() { return JSON.parse(PropertiesService.getScriptProperties().getProperty('KEEPS') || '{}'); }
+function changeKeeps_(change) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const k = keeps_(), old = Date.now() - 45 * 86400000;
+    change(k);
+    // One property holds 9 KB: the oldest finished ones go, waiting ones stay.
+    const done = Object.keys(k).filter(n => k[n].s !== 'want').sort((a, b) => k[a].t - k[b].t);
+    done.forEach((n, i) => { if (k[n].t < old || done.length - i > 40) delete k[n]; });
+    PropertiesService.getScriptProperties().setProperty('KEEPS', JSON.stringify(k));
+    return k;
+  } finally { lock.releaseLock(); }
+}
+function keepState() {
+  if (!isOwner_()) throw new Error('Only the owner can open this.');
+  return { keeps: keeps_(), seen: Number(PropertiesService.getScriptProperties().getProperty('KEEPS_SEEN') || 0) };
+}
+function keepOriginals(names) {
+  if (!isOwner_()) throw new Error('Only the owner can do this.');
+  names = names.map(String).filter(n => TRIP_NAME.test(n));
+  return changeKeeps_(k => {
+    if (Object.keys(k).filter(n => k[n].s === 'want').length + names.length > 40) throw new Error('40 clips are already waiting for your phone.');
+    names.forEach(n => { if (!k[n] || k[n].s === 'gone') k[n] = { s: 'want', t: Date.now() }; });
+  });
+}
+/** For a new phone: run this once from the editor, and the next phone that asks is the one. */
+function newPhone() {
+  if (!isOwner_()) throw new Error('Only the owner can do this.');
+  PropertiesService.getScriptProperties().deleteProperty('KEEPS_KEY');
+}
+function phoneKeeps_(req) {
+  if (!/^[0-9a-f]{64}$/.test(String(req.key))) return json_({ error: 'key' });
+  const p = PropertiesService.getScriptProperties();
+  const print = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, req.key));
+  if (!p.getProperty('KEEPS_KEY')) p.setProperty('KEEPS_KEY', print);
+  if (p.getProperty('KEEPS_KEY') !== print) return json_({ error: 'another phone is connected' });
+  const done = req.done || {}, some = Object.keys(done).length > 0;
+  const k = some ? changeKeeps_(k => Object.keys(done).forEach(n => { if (k[n] && (done[n] === 'saved' || done[n] === 'gone')) { k[n].s = done[n]; k[n].t = Date.now(); } })) : keeps_();
+  p.setProperty('KEEPS_SEEN', String(Date.now()));
+  return json_({ ok: true, keep: Object.keys(k).filter(n => k[n].s === 'want') });
 }
 
 /** Moves footage to the Kept folder, which is never cleaned up. */
@@ -240,6 +286,7 @@ function doPost(e) {
   const req = JSON.parse(e.postData.contents);
   if (req.action === 'ping') return json_({ ok: true, free: freeBytes_() });
   if (req.action === 'backup') return saveBackup_(req.data, req.self);
+  if (req.action === 'keeps') return phoneKeeps_(req);
   if (req.action === 'start') {
     // Only dashcam videos and the app's sound samples, of a sensible size, nothing else.
     const trip = String(req.name).match(TRIP_NAME);

@@ -222,6 +222,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         SaveService.listener = this
         SaveService.current?.let { onProgress(it) }
         Thumbs.paused = false
+        KeepClips.soon(applicationContext)
         if (Cam.connected && captures.isNotEmpty()) render()
         else if (!Cam.connected && !connecting && ::statusText.isInitialized && mainBtn.text == "Connect") connect(quiet = true)
     }

@@ -219,6 +219,7 @@ class CarSyncService : Service(), Cam.Listener {
                     rejoin(me, ++rejoins)
                     continue
                 }
+                if (KeepClips.wanted(applicationContext).isNotEmpty()) TripClips.tick(applicationContext)
                 if (!caughtUp && caughtUpTries < 3) { caughtUpTries++; caughtUp = catchUp() }
                 if (caughtUp) TripClips.tick(applicationContext)
                 val p = try { Park.here() } catch (_: Exception) { null }

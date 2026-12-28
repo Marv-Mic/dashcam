@@ -29,6 +29,7 @@ object TripClips {
     private const val PIECE = 4L * 1024 * 1024
     private const val KEEP_FREE = 5L * 1024 * 1024 * 1024
     private const val DAY = 86_400L
+    private const val ORIGINALS = 20L * 1024 * 1024 * 1024
 
     @Volatile var running = false; private set
     @Volatile var stop = false
@@ -37,6 +38,8 @@ object TripClips {
     /** Nothing left to stay connected for. */
     @Volatile var finished = true; private set
     private var misses = 0
+    /** A kept clip is still only on the camera: it goes before the trip log too. */
+    @Volatile private var urgent = false
     /** Speed at the last position reading, to tell a parked camera from one that stopped recording. */
     @Volatile var kmh = 0f
     @Volatile private var pausedUntil = 0L
@@ -45,8 +48,17 @@ object TripClips {
     /** Clip name -> when it really started (seconds since 1970); negative once it's copied. */
     private fun plan(c: Context) = c.getSharedPreferences("tripclips_plan", Context.MODE_PRIVATE)
     private fun dir(c: Context) = File(c.filesDir, "trip").apply { mkdirs() }
-    /** Originals kept a little longer, for comparing sizes. */
-    private fun testDir(c: Context) = File(c.filesDir, "trip-test").apply { mkdirs() }
+    /** Recent originals, already shrunk: they make "Keep" on the PC page instant. */
+    private fun origDir(c: Context) = File(c.filesDir, "trip-orig").apply { mkdirs() }
+    private fun origs(c: Context) = origDir(c).listFiles()?.sortedBy { it.name } ?: emptyList()
+    /** The camera's own file of a clip in Drive, if the phone still has it. */
+    fun original(c: Context, name: String) = (origs(c) + copied(c)).firstOrNull { it.name.equals(name, true) }
+    /** Oldest originals go first: over 20 GB of them, or when the phone has little room left. */
+    private fun trim(c: Context, room: Long) {
+        val list = origs(c).toMutableList()
+        var sum = list.sumOf { it.length() }
+        while (list.isNotEmpty() && (sum > ORIGINALS || origDir(c).usableSpace < room)) { val f = list.removeAt(0); sum -= f.length(); f.delete() }
+    }
     private fun small(c: Context) = File(c.filesDir, "trip-small").apply { mkdirs() }
 
     fun mode(c: Context) = p(c).getInt("mode", NEXT)
@@ -55,7 +67,7 @@ object TripClips {
 
     /** Copied from the camera and not yet shrunk. */
     fun copied(c: Context): List<File> = dir(c).listFiles { f -> f.name.endsWith(".MP4", true) }?.sortedBy { it.name } ?: emptyList()
-    fun toShrink(c: Context) = copied(c).isNotEmpty() || !testDir(c).list().isNullOrEmpty()
+    fun toShrink(c: Context) = copied(c).isNotEmpty() || p(c).contains("picks") && testPicks(c).any { n -> origs(c).any { it.name == n } }
     /** Clips of chosen trips that are still only on the camera. */
     fun missing(c: Context) = plan(c).all.values.count { (it as? Long ?: 0) > System.currentTimeMillis() / 1000 - 9 * DAY }
 
@@ -85,7 +97,8 @@ object TripClips {
         val list = ranges(c)
         val open = list.lastOrNull { it.last == Long.MAX_VALUE }
         kmh = 0f; parked = true
-        if (open == null) { finished = true; return }
+        if (open == null) { finished = KeepClips.wanted(c).isEmpty(); return }
+        KeepClips.watch(c)
         store(c, list.filter { it.last != Long.MAX_VALUE } + listOf(open.first..now + 60))
         // A few minutes to move the car doesn't use up "next trip".
         if (mode(c) == NEXT && now - open.first > 7 * 60) p(c).edit().putInt("mode", OFF).apply()
@@ -112,8 +125,9 @@ object TripClips {
 
     /** Called every few seconds during a drive; starts the copying when there is something to do. */
     fun tick(c: Context) {
-        if (running || stop || SystemClock.elapsedRealtime() < pausedUntil || ranges(c).isEmpty() || !Drive.on(c)) return
+        if (running || stop || SystemClock.elapsedRealtime() < pausedUntil || (ranges(c).isEmpty() && KeepClips.wanted(c).isEmpty()) || !Drive.on(c)) return
         running = true
+        urgent = KeepClips.wanted(c).isNotEmpty()
         Thread {
             var why: String? = null
             try { why = copy(c) } catch (e: Exception) { why = "$e" }
@@ -191,31 +205,23 @@ object TripClips {
                 // Only clips with a newer one after them are finished. This drive before leftovers, front before rear.
                 val next = clips.mapNotNull { x -> (planned[x.name] as? Long)?.takeIf { it > 0 && (it < newest - 5 || now - it > 150 || lastParking != null && lastParking > x.time) }?.let { x to it } }
                     .sortedWith(compareBy({ it.second < latest }, { it.first.lens != 'F' }, { it.second })).firstOrNull()
+                // Asked for with "Keep" on the PC: before anything else, while the camera still has it.
+                val wants = KeepClips.wanted(c)
+                val want = wants.firstNotNullOfOrNull { w -> clips.firstOrNull { it.name.equals(KeepClips.cameraName(w), true) }?.let { it to w } }
+                urgent = want != null
+                // Too late only when everything on the card is newer, so an incomplete list can't give one up.
+                for (w in wants) { val t = Clip.parse(KeepClips.cameraName(w), "", 0, false)?.time ?: continue; if (clips.all { it.time > t }) KeepClips.gone(c, w) }
+                if (want != null) {
+                    val f = TripClips.original(c, want.second) ?: File(origDir(c), want.second).also { fetch(c, want.first, it, watch, power) { n -> bytes += n }?.let { why -> return why.ifEmpty { null } } }
+                    KeepClips.save(c, f, want.second)
+                    KeepClips.soon(c)
+                    files++
+                    continue
+                }
                 if (parked && (next == null || next.second < latest) && planned.none { (k, v) -> (v as? Long ?: 0) >= latest && clips.any { it.name == k } }) { finished = true; return null }
                 if (next == null) { sleep(if (parked) 5_000 else 20_000); continue }
                 val (clip, start) = next
-                if (dir(c).usableSpace - clip.size < KEEP_FREE) { pausedUntil = Long.MAX_VALUE; return "the phone has under 5 GB free, not copying" }
-                val part = File(dir(c), clip.name + ".part")
-                if (part.length() > clip.size) part.delete()
-                java.io.FileOutputStream(part, true).use { out ->
-                    var at = part.length()
-                    while (at < clip.size) {
-                        if (stop) return null
-                        if (busy() || power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) { Thread.sleep(3_000); continue }
-                        val b = battery(c)
-                        if (b.first < 25 && !b.second) { pausedUntil = SystemClock.elapsedRealtime() + 10 * 60_000; return "phone battery at ${b.first}%, pausing" }
-                        if (!parked && watch.due) { val l = Cam.list(); if (l.isNotEmpty()) watch.check(l)?.let { return alarm(c, it) } }
-                        val t = SystemClock.elapsedRealtime()
-                        val want = minOf(PIECE, clip.size - at)
-                        val data = Gps.range(clip.path, at, at + want - 1)
-                        if (data == null || data.size < want) return "lost the camera at clip ${clip.name}, carrying on later"
-                        out.write(data)
-                        at += data.size; bytes += data.size
-                        // A breather after each piece, so the camera is never kept fully busy.
-                        Thread.sleep((SystemClock.elapsedRealtime() - t) / (if (watch.steady) 10 else 3) + 50)
-                    }
-                }
-                if (!part.renameTo(File(dir(c), "trip_${start}_${clip.name}"))) return "couldn't store ${clip.name}"
+                fetch(c, clip, File(dir(c), "trip_${start}_${clip.name}"), watch, power) { n -> bytes += n }?.let { return it.ifEmpty { null } }
                 known.edit().putLong(clip.name, -start).apply()
                 files++
             }
@@ -223,9 +229,36 @@ object TripClips {
         return null
     }
 
+    /** Copies one clip, carrying on where it left off. Null when it's complete, otherwise why not (empty: told to stop). */
+    private fun fetch(c: Context, clip: Clip, to: File, watch: Watch, power: PowerManager, count: (Int) -> Unit): String? {
+        trim(c, clip.size + KEEP_FREE)
+        if (dir(c).usableSpace - clip.size < KEEP_FREE) { pausedUntil = Long.MAX_VALUE; return "the phone has under 5 GB free, not copying" }
+        val part = File(dir(c), clip.name + ".part")
+        if (part.length() > clip.size) part.delete()
+        java.io.FileOutputStream(part, true).use { out ->
+            var at = part.length()
+            while (at < clip.size) {
+                if (stop) return ""
+                if (busy() || power.currentThermalStatus >= PowerManager.THERMAL_STATUS_MODERATE) { Thread.sleep(3_000); continue }
+                val b = battery(c)
+                if (b.first < 25 && !b.second) { pausedUntil = SystemClock.elapsedRealtime() + 10 * 60_000; return "phone battery at ${b.first}%, pausing" }
+                if (!parked && watch.due) { val l = Cam.list(); if (l.isNotEmpty()) watch.check(l)?.let { return alarm(c, it) } }
+                val t = SystemClock.elapsedRealtime()
+                val want = minOf(PIECE, clip.size - at)
+                val data = Gps.range(clip.path, at, at + want - 1)
+                if (data == null || data.size < want) return "lost the camera at clip ${clip.name}, carrying on later"
+                out.write(data)
+                at += data.size; count(data.size)
+                // A breather after each piece, so the camera is never kept fully busy.
+                Thread.sleep((SystemClock.elapsedRealtime() - t) / (if (watch.steady) 10 else 3) + 50)
+            }
+        }
+        return if (part.renameTo(to)) null else "couldn't store ${clip.name}"
+    }
+
     private fun sleep(ms: Long) { val until = SystemClock.elapsedRealtime() + ms; while (!stop && SystemClock.elapsedRealtime() < until) Thread.sleep(1_000) }
     /** You're using the camera yourself, or the trip log is being read: those go first. */
-    private fun busy() = Trips.syncing || SaveService.running || Thumbs.paused || PcClipsService.running
+    private fun busy() = Trips.syncing && !urgent || SaveService.running || Thumbs.paused || PcClipsService.running
 
     /** The camera isn't recording as it should: let go of it, and stay off until switched on again. */
     private fun alarm(c: Context, what: String): String {
@@ -244,14 +277,27 @@ object TripClips {
 
     // ------------------------------------------------------------------ shrinking, once parked
 
-    /** The three sizes to choose from on the computer. The rear gets fewer bits and no sound; the front has the sound. */
+    /** His pick, 28 Dec: 800 kbit/s for driving (c), 150 for standing still. a and b are only for comparing. The rear gets half and no sound. */
     private fun size(level: String, rear: Boolean, mime: String) = PcClips.Size(mime, when (level) {
-        "b" -> if (rear) 700_000 else 1_300_000
-        "c" -> if (rear) 450_000 else 800_000
-        else -> if (rear) 1_000_000 else 2_000_000
-    }, fps = if (level == "c") 15 else 0, sound = !rear, key = 2f)
+        "a" -> if (rear) 1_000_000 else 2_000_000
+        "b" -> if (rear) 600_000 else 1_200_000
+        "still" -> if (rear) 100_000 else 150_000
+        else -> if (rear) 400_000 else 800_000
+    }, sound = !rear, key = 2f)
 
-    private fun level(c: Context) = p(c).getString("level", "a") ?: "a"
+    /** True only when the car certainly stood still for the whole clip, going by the clip's own GPS, one position a second. */
+    private fun still(c: Context, f: File): Boolean {
+        val known = (p(c).getString("stills", "") ?: "").split(' ').filter { it.isNotEmpty() }
+        val points = try { Gps.local(f) } catch (_: Exception) { emptyList() }
+        // The rear clip may have no GPS of its own: go by the front clip of the same minute, shrunk before it.
+        if (points.size < 20) return rear(f) && known.any { kotlin.math.abs(it.toLong() - at(f)) <= 3 }
+        val first = points.first()
+        val still = points.all { it.kmh < 4 && Gps.dist(first, it) < 25 }
+        if (still && !rear(f)) p(c).edit().putString("stills", (known + "${at(f)}").takeLast(300).joinToString(" ")).apply()
+        return still
+    }
+
+    private fun level(c: Context) = p(c).getString("level", "c") ?: "c"
     /** The size picked on the computer; the Drive script passes it on with its answers. */
     fun setLevel(c: Context, l: String) { if (l in listOf("a", "b", "c") && (l != p(c).getString("level", ""))) p(c).edit().putString("level", l).apply() }
 
@@ -293,18 +339,15 @@ object TripClips {
     }
 
     private fun sizeTest(c: Context, picks: List<String>, stopped: () -> Boolean) {
-        val files = testDir(c).listFiles().orEmpty()
-        if (picks.isEmpty()) { files.forEach { it.delete() }; return }
-        if (files.isEmpty()) return
+        if (picks.isEmpty()) return
         for (name in picks) for (l in listOf("a", "b", "c")) {
-            val f = File(testDir(c), name)
+            val f = File(origDir(c), name)
             val to = name.replaceFirst("trip_", "test_${l}_")
             if (p(c).getBoolean(to, false) || !f.exists()) continue
             shrink(c, f, to, l, stopped) ?: return
             p(c).edit().putBoolean(to, true).apply()
         }
         p(c).edit().putBoolean("tested", true).apply()
-        files.forEach { it.delete() }
     }
 
     private fun at(f: File) = f.name.split('_')[1].toLong()
@@ -315,12 +358,13 @@ object TripClips {
         if (!shrinking.tryLock()) return // already at it
         try {
             val picks = testPicks(c)
+            File(c.filesDir, "trip-test").deleteRecursively()
             val latest = ranges(c).maxOfOrNull { it.first } ?: 0
             for (f in copied(c).sortedWith(compareBy({ at(it) < latest }, { rear(it) }, { at(it) }))) {
                 if (stopped()) return
-                shrink(c, f, f.name, level(c), stopped) ?: return
-                // The original is still on the camera.
-                if (f.name !in picks || !f.renameTo(File(testDir(c), f.name))) f.delete()
+                shrink(c, f, f.name, if (still(c, f)) "still" else level(c), stopped) ?: return
+                if (!f.renameTo(File(origDir(c), f.name))) f.delete()
+                trim(c, 2 * KEEP_FREE)
             }
             if (!stopped()) sizeTest(c, picks, stopped)
         } finally { shrinking.unlock() }

@@ -32,6 +32,14 @@ object Gps {
         return filter(out)
     }
 
+    /** Every position in a clip on the phone, one a second, with nothing filtered out. Empty when it has none. */
+    fun local(f: java.io.File): List<Point> = java.io.RandomAccessFile(f, "r").use { r ->
+        fun at(pos: Long, n: Int): ByteArray { r.seek(pos); val b = ByteArray(minOf(n.toLong(), maxOf(0, r.length() - pos)).toInt()); r.readFully(b); return b }
+        val table = gpsTable(at(0, 65536)) ?: return emptyList()
+        val out = table.filter { it.second >= 20 }.mapNotNull { (pos, size) -> try { parse(at(pos, minOf(size, 512))) } catch (_: Exception) { null } }
+        if (out.size >= table.size * 9 / 10) out else emptyList()
+    }
+
     fun boxes(b: ByteArray): String {
         val bb = ByteBuffer.wrap(b).order(ByteOrder.BIG_ENDIAN)
         val names = ArrayList<String>()
