@@ -189,7 +189,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         p.edit().putBoolean("offered", true).apply()
         if (Backup.hasData(this)) return
         android.app.AlertDialog.Builder(this).setTitle("Moving from another phone?")
-            .setMessage("Pick your backup in Google Drive › Mazda 2 › App data to bring over your trips, fuel log and settings.")
+            .setMessage("Pick your backup in Google Drive › Mazda 2 app › Backups to bring over your trips, fuel log and settings.")
             .setPositiveButton("Choose backup") { _, _ -> startActivity(Intent(this, SettingsActivity::class.java).putExtra("restore", true)) }
             .setNegativeButton("Start fresh", null).show()
     }

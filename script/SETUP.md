@@ -1,6 +1,6 @@
 # Mazda 2 and Google Drive (one-time setup, on a computer)
 
-What it does: saved clips upload to Drive › Mazda 2 › Dashcam, the app's data is backed up to Drive › Mazda 2 › App data, and a page only you can open shows that data on your computer.
+What it does: saved clips upload to Drive › Mazda 2 app › Dashcam clips, the app's data is backed up to Drive › Mazda 2 app › Backups, and a page only you can open shows that data on your computer.
 
 1. Open https://script.google.com and click **New project** (or open "Mazda 2 Drive" if you already have it).
 2. Replace `Code.gs` with [Code.gs](Code.gs). Click **+ › HTML**, name it `View`, and paste in [View.html](View.html).

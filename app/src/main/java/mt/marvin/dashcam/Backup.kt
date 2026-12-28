@@ -19,7 +19,7 @@ import java.util.zip.GZIPOutputStream
 
 /**
  * One file with everything the app has collected: trips, fill-ups, battery voltage, parking spot and settings.
- * It goes to the owner's own Google Drive (› Mazda 2 › App data) after a drive, on Wi-Fi only, or wherever they
+ * It goes to the owner's own Google Drive (› Mazda 2 app › Backups) after a drive, on Wi-Fi only, or wherever they
  * choose to save it. Reading it back always goes through Android's file picker and the owner's Google sign-in:
  * the Drive script can take a backup in, but never hands one out.
  */

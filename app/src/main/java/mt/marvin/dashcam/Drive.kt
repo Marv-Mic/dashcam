@@ -18,7 +18,7 @@ import java.net.URL
 
 /**
  * Saved clips wait on the phone until it's on Wi-Fi with working internet (never mobile data, never the
- * camera's Wi-Fi), then upload to Google Drive › Mazda 2 › Dashcam through the owner's own Apps Script
+ * camera's Wi-Fi), then upload to Google Drive › Mazda 2 app › Dashcam clips through the owner's own Apps Script
  * (script/Code.gs). A clip is removed from the phone only after Google confirms the whole file.
  * Uploads are resumable, so an interrupted one carries on where it stopped.
  */
@@ -135,7 +135,7 @@ object Drive {
         return false
     }
 
-    /** Asks the owner's script to open an upload into Drive › Mazda 2 › Dashcam. */
+    /** Asks the owner's script to open an upload into Drive › Mazda 2 app › Dashcam clips. */
     private fun start(c: Context, net: Network, item: Item): String {
         val body = JSONObject().put("action", "start").put("name", item.name).put("size", item.size).put("mime", "video/mp4").toString()
         val out = post(net, c.driveUrl, body)
@@ -203,7 +203,7 @@ object Drive {
         nm.notify(2, Notification.Builder(c, "drive")
             .setSmallIcon(R.drawable.ic_launcher_fg)
             .setContentTitle("Uploaded to Google Drive")
-            .setContentText("${if (n == 1) "1 clip is" else "All $n clips are"} in Drive › Mazda 2 › Dashcam and removed from your phone.")
+            .setContentText("${if (n == 1) "1 clip is" else "All $n clips are"} in Drive › Mazda 2 app › Dashcam clips and removed from your phone.")
             .setAutoCancel(true)
             .build())
     }

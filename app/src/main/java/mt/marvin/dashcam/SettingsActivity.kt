@@ -123,7 +123,7 @@ class SettingsActivity : Activity() {
         val dv = card()
         if (Drive.on(c)) {
             val n = Drive.waiting(c)
-            dv.addView(Ui.text(c, "Saved clips go to Drive › Mazda 2 › Dashcam", 15f, bold = true))
+            dv.addView(Ui.text(c, "Saved clips go to Drive › Mazda 2 app › Dashcam clips", 15f, bold = true))
             dv.addView(Ui.text(c, "They wait on the phone until you're on Wi-Fi with internet (never mobile data), upload in the background, then leave the phone. You get one notification when they're all in." +
                 if (n > 0) "\n$n waiting to upload." else "", 13f, R.color.muted).apply { setPadding(0, dp(6), 0, 0) })
             dv.addView(Ui.button(c, "Turn off") { c.driveUrl = ""; recreate() }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
@@ -377,7 +377,7 @@ class SettingsActivity : Activity() {
             else -> "Backed up " + java.time.Instant.ofEpochMilli(done).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM, HH:mm"))
         }, 15f, bold = true))
         b.addView(Ui.text(c, "Trips, fuel log, battery voltage, parking spot and app settings. Not the videos.", 13f, R.color.muted).apply { setPadding(0, dp(6), 0, 0) })
-        b.addView(Ui.text(c, if (Drive.on(c)) "Goes to your own Drive › Mazda 2 › App data after each drive, on Wi-Fi only." else "Connect Google Drive above and it backs up after each drive, on Wi-Fi only. Until then, save a file yourself.", 13f, R.color.muted).apply { setPadding(0, dp(6), 0, 0) })
+        b.addView(Ui.text(c, if (Drive.on(c)) "Goes to your own Drive › Mazda 2 app › Backups after each drive, on Wi-Fi only." else "Connect Google Drive above and it backs up after each drive, on Wi-Fi only. Until then, save a file yourself.", 13f, R.color.muted).apply { setPadding(0, dp(6), 0, 0) })
         if (Drive.on(c) && problem.isNotEmpty()) b.addView(Ui.text(c,
             if (problem == "update") "The Mazda 2 Drive script needs its update before automatic backup works." else "Last try didn't work: $problem", 13f, R.color.lock).apply { setPadding(0, dp(6), 0, 0) })
         fun add(text: String, primary: Boolean = false, f: () -> Unit) =

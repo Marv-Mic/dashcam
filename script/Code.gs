@@ -1,13 +1,15 @@
 // Mazda 2 app -> Google Drive.
-// The app asks this script to open an upload to Drive › Mazda 2 › Dashcam, then sends the video straight to Google.
-// It also keeps the app's backup in Drive › Mazda 2 › App data and shows it on a page only you can open.
+// The app asks this script to open an upload to Drive › Mazda 2 app › Dashcam clips, then sends the video straight to Google.
+// It also keeps the app's backup in Drive › Mazda 2 app › Backups and shows it on a page only you can open.
 // Runs in your own Google account.
 //
 // The app's address works without signing in, so it may only put things in, never hand anything out.
 // Anything that reads your data must check isOwner_() first. Names ending in _ can't be called from a web page.
 
-const FOLDER_PATH = ['Mazda 2', 'Dashcam'];
-const BACKUP_PATH = ['Mazda 2', 'App data'];
+// Everything lives in one folder in Drive.
+const HOME = 'Mazda 2 app';
+const FOLDER_PATH = ['Dashcam clips'];
+const BACKUP_PATH = ['Backups'];
 const BACKUP_NAME = 'Mazda 2 backup.json.gz';
 
 function isOwner_() {
@@ -104,12 +106,35 @@ function freeBytes_() {
 }
 
 function folderId_(path) {
-  let f = DriveApp.getRootFolder();
+  let f = home_();
   for (const name of path) {
     const it = f.getFoldersByName(name);
     f = it.hasNext() ? it.next() : f.createFolder(name);
   }
   return f.getId();
+}
+
+function home_() {
+  const root = DriveApp.getRootFolder();
+  const it = root.getFoldersByName(HOME);
+  if (it.hasNext()) return it.next();
+  // The folder used to be called "Mazda 2", with clips in "Dashcam": rename it instead of starting a second one.
+  const olds = root.getFoldersByName('Mazda 2');
+  while (olds.hasNext()) {
+    const old = olds.next(), clips = old.getFoldersByName('Dashcam');
+    if (!clips.hasNext()) continue;
+    clips.next().setName('Dashcam clips');
+    return old.setName(HOME);
+  }
+  return root.createFolder(HOME);
+}
+
+// Run this once from the editor after changing the permissions, to give Google's Allow.
+function allowAccess() {
+  if (!isOwner_()) throw new Error('Only the owner can do this.');
+  folderId_(FOLDER_PATH);
+  folderId_(BACKUP_PATH);
+  console.log('Ready. Free space: ' + Math.round(freeBytes_() / 1073741824 * 10) / 10 + ' GB');
 }
 
 function json_(o) {
