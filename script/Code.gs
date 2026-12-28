@@ -11,6 +11,8 @@ const HOME = 'Mazda 2 app';
 const FOLDER_PATH = ['Dashcam clips'];
 const BACKUP_PATH = ['Backups'];
 const LABELS_PATH = ['Clip labels'];
+const TRIPS_PATH = ['Trip footage'];
+const KEPT_PATH = ['Trip footage', 'Kept'];
 const LABELS_NAME = 'labels.json';
 const TRAINING_NAME = 'labels with sound.json.gz';
 const BACKUP_NAME = 'Mazda 2 backup.json.gz';
@@ -24,6 +26,8 @@ function doGet(e) {
   if (isOwner_() && !(e && e.parameter && e.parameter.connect)) {
     const page = e && e.parameter && e.parameter.page, review = page === 'review';
     const fresh = page === 'new' || PropertiesService.getScriptProperties().getProperty('NEW_LAYOUT') === 'yes';
+    if (page === 'preview') return HtmlService.createHtmlOutput(HtmlService.createHtmlOutputFromFile('New').getContent().replace('<body>', '<body data-preview>')).setTitle('Mazda 2 preview')
+      .addMetaTag('viewport', 'width=device-width,initial-scale=1');
     return HtmlService.createHtmlOutputFromFile(review ? 'Review' : fresh ? 'New' : 'View').setTitle(review ? 'Clip review' : 'Mazda 2')
       .addMetaTag('viewport', 'width=device-width,initial-scale=1');
   }
@@ -78,6 +82,35 @@ function reviewData() {
   } while (page);
   const f = named_(LABELS_NAME);
   return JSON.stringify({ files: files, labels: f ? JSON.parse(f.getBlob().getDataAsString()) : {}, url: ScriptApp.getService().getUrl() });
+}
+
+/** The footage of trips, or the parked clips that stand in for it on the preview page. */
+function tripFootage(preview) {
+  if (!isOwner_()) throw new Error('Only the owner can open this.');
+  if (preview) return JSON.stringify(files_(folderId_(FOLDER_PATH)).filter(f => /F\.mp4$/i.test(f.name)));
+  return JSON.stringify(files_(folderId_(TRIPS_PATH)).concat(files_(folderId_(KEPT_PATH)).map(f => Object.assign(f, { kept: true }))));
+}
+
+/** Moves footage to the Kept folder, which is never cleaned up. */
+function keepFootage(ids) {
+  if (!isOwner_()) throw new Error('Only the owner can do this.');
+  const from = folderId_(TRIPS_PATH), kept = DriveApp.getFolderById(folderId_(KEPT_PATH));
+  ids.forEach(id => { const f = DriveApp.getFileById(String(id)), up = f.getParents(); if (up.hasNext() && up.next().getId() === from) f.moveTo(kept); });
+}
+
+function files_(folder) {
+  const files = [];
+  let page = '';
+  do {
+    const q = encodeURIComponent("'" + folder + "' in parents and trashed = false and mimeType != 'application/vnd.google-apps.folder'");
+    const res = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files?pageSize=1000&fields=nextPageToken,files(id,name,size,createdTime)&q=' + q + (page ? '&pageToken=' + encodeURIComponent(page) : ''), {
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }
+    });
+    const o = JSON.parse(res.getContentText());
+    o.files.forEach(f => files.push({ id: f.id, name: f.name, size: Number(f.size), created: f.createdTime }));
+    page = o.nextPageToken || '';
+  } while (page);
+  return files;
 }
 
 function pageUrl() {
