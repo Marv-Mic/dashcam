@@ -63,6 +63,8 @@
   .screen em { position:absolute; inset:0; display:grid; place-content:center; color:#fff; font-style:normal; }
   #watch .mapbox { position:relative; top:0; margin:0; height:auto; grid-column:2; grid-row:2; }
   #watch #info { display:none; }
+  #keepbox { position:absolute; right:20px; top:62px; z-index:9; width:min(360px, calc(100vw - 40px)); display:grid; gap:10px; padding:18px; border-radius:18px; background:var(--card); box-shadow:0 12px 40px #0008; }
+  #keepbox[hidden] { display:none; } #keepbox p { margin:0; color:var(--muted); } #keepbox p:empty { display:none; } #keepbox hr { width:100%; margin:4px 0; border:0; border-top:1px solid var(--chip); } #keepbox .seg button { flex:1; }
   #cmp { position:fixed; inset:0; z-index:6; display:grid; grid-template:auto minmax(0,1fr) auto / minmax(0,1fr); gap:12px; padding:14px 20px 16px; background:var(--bg); }
   #cmp .bar { display:flex; align-items:center; gap:10px 14px; flex-wrap:wrap; }
   #cstage { position:relative; overflow:hidden; border-radius:16px; background:#000; cursor:zoom-in; } #cstage.zoom { cursor:zoom-out; }
@@ -102,7 +104,12 @@
   <div class="bar"><div class="seg" id="csize"></div><div class="seg" id="clens"></div><div class="seg" id="cclip"></div><button class="btn" id="cplay">Play</button><input type="range" id="cseek" min="0" max="59" step="0.03" value="20" aria-label="Position in the clip"></div>
 </div>
 <div id="watch" hidden>
-  <div class="bar"><h2 id="wtitle"></h2><span id="standin" hidden></span><span class="grow"></span><button class="quiet" id="keeptrip"></button><button class="btn" id="wclose">Close</button></div>
+  <div class="bar"><h2 id="wtitle"></h2><span id="standin" hidden></span><span class="grow"></span><span class="m" id="origstate"></span><button class="btn" id="keepbtn" aria-expanded="false" aria-controls="keepbox">Keep</button><button class="quiet" id="wclose">Close</button></div>
+  <div id="keepbox" hidden>
+    <b>Original from the camera</b><p>Front and rear in full quality, saved to your phone's gallery.</p>
+    <div class="seg" id="around"></div><button class="btn" id="keeporig"></button><p id="orignote"></p>
+    <hr><b>This whole trip, small size</b><p id="tripnote"></p><button class="quiet" id="keeptrip"></button>
+  </div>
   <div id="screens">
     <div class="screen big" id="sF"><video playsinline></video><video playsinline></video><span>Front</span><em hidden></em></div>
     <div class="screen small" id="sR"><video playsinline muted></video><video playsinline muted></video><span>Rear</span><em hidden></em></div>
@@ -252,12 +259,13 @@ const PREVIEW = document.body.hasAttribute('data-preview');
 const DAYS = 14;
 const NAME = /^trip_(\d{10})_\w+?([FR])\.mp4$/i;
 const call = (name, ...a) => new Promise((ok, no) => google.script.run.withSuccessHandler(ok).withFailureHandler(no)[name](...a));
-let clips = [], W = null, C = null;
+let clips = [], W = null, C = null, orig = {}, origSeen = 0;
 
 async function footage() {
   try {
-    const { files, limit, test } = JSON.parse(await call('tripFootage', PREVIEW));
+    const { files, limit, test, keeps, seen } = JSON.parse(await call('tripFootage', PREVIEW));
     if (PREVIEW) { standIns(files); draw(); return; }
+    orig = keeps || {}; origSeen = seen || 0; poll();
     space(files, limit); compare(test || [], limit);
     // Front and rear of the same minute can start a second apart.
     clips = [];
@@ -280,7 +288,7 @@ function space(files, limit) {
   ok.onclick = save;
 }
 // ---- the same moments in three sizes, to choose from
-const SIZES = { a:'Large', b:'Medium', c:'Small' };
+const SIZES = { a:'100%', b:'60%', c:'40%' };
 function compare(test, limit) {
   const all = {};
   test.forEach(f => { const m = f.name.match(/^test_([abc])_(\d{10})_\w+?([FR])\.mp4$/i); if (m) { const s = m[1].toLowerCase(), l = m[3].toUpperCase(); (all[l] || (all[l] = {}))[s] = (all[l][s] || []).concat({ f, at:Number(m[2]) }).sort((x, y) => x.at - y.at); } });
@@ -289,7 +297,7 @@ function compare(test, limit) {
   if (!ready) return;
   // Hours that fit, from the real sizes of these one-minute clips.
   const mean = l => l && l.length ? l.reduce((a, x) => a + x.f.size, 0) / l.length : 0;
-  const hours = s => limit * 1e9 / ((mean(all.F[s]) + (mean((all.R || {})[s]) || { a:7.5e6, b:5.3e6, c:3.4e6 }[s])) * 60); // no rear clips yet: their expected size
+  const hours = s => limit * 1e9 / ((mean(all.F[s]) + (mean((all.R || {})[s]) || { a:7.5e6, b:4.5e6, c:3e6 }[s])) * 60); // no rear clips yet: their expected size
   C = { all, hours, size:'a', lens:'F', clip:0 };
 }
 $('compare').onclick = () => { $('cmp').hidden = false; document.body.style.overflow = 'hidden'; cload(); };
@@ -358,6 +366,7 @@ function watch(t) {
   $('wtitle').textContent = `${date(t.start)}, ${time(t.start)} – ${time(t.end)}`;
   $('standin').hidden = !PREVIEW;
   $('standin').textContent = 'Preview: parked clips are standing in for your driving footage';
+  $('keepbox').hidden = true; $('keepbtn').setAttribute('aria-expanded', false); W.around = 0;
   $('watch').hidden = false; document.body.style.overflow = 'hidden';
   $('screens').append(document.querySelector('.mapbox')); drawMap();
   $('seek').querySelectorAll('div').forEach(x => x.remove());
@@ -446,6 +455,7 @@ function tick() {
 let dot = null;
 function mark() {
   $('seek').querySelector('b').style.width = $('seek').querySelector('u').style.left = pct(W.at) + '%';
+  if (mark.i !== W.i || mark.w !== W) { mark.i = W.i; mark.w = W; origText(); }
   $('clock').textContent = new Date(W.at * 1000).toLocaleTimeString('en-GB');
   $('seek').setAttribute('aria-valuetext', $('clock').textContent);
   if (!map) return;
@@ -487,7 +497,8 @@ $('shot').onclick = () => {
 function keepText(text) {
   const files = W.list.flatMap(c => [c.F, c.R]).filter(f => f && f.created), first = Math.min(...files.map(f => Date.parse(f.created)));
   $('keeptrip').disabled = !!text;
-  $('keeptrip').textContent = text || (W.kept ? 'Kept' : PREVIEW ? 'Keep this trip' : `Keep this trip (leaves Drive by ${date(first / 1000 + DAYS * 86400, { day:'numeric', month:'short' })})`);
+  $('keeptrip').textContent = text || (W.kept ? 'Kept' : PREVIEW ? 'Keep this trip' : 'Keep the trip');
+  $('tripnote').textContent = W.kept ? 'It stays on Drive and counts towards your limit.' : PREVIEW ? '' : `Leaves Drive by ${date(first / 1000 + DAYS * 86400, { day:'numeric', month:'short' })} unless you keep it.`;
 }
 $('keeptrip').onclick = async () => {
   if (W.kept) return;
@@ -497,13 +508,47 @@ $('keeptrip').onclick = async () => {
   try { for (let i = 0; i < files.length; i += 20) { await call('keepFootage', files.slice(i, i + 20).map(f => f.id)); files.slice(i, i + 20).forEach(f => { f.kept = true; }); } w.kept = true; if (W === w) keepText(); }
   catch (e) { if (W === w) { keepText(); $('keeptrip').textContent = 'Could not keep it: ' + e.message; } }
 };
+// ---- the camera's originals of this moment
+const moment = () => W.list.slice(Math.max(0, W.i - W.around), Math.max(0, W.i) + W.around + 1);
+const sides = l => l.flatMap(c => [c.F, c.R]).filter(Boolean);
+function origText(text) {
+  if (!W) return;
+  const here = sides(W.list.slice(Math.max(0, W.i), Math.max(0, W.i) + 1)).map(f => (orig[f.name] || {}).s), all = sides(moment()), left = all.filter(f => !orig[f.name] || orig[f.name].s === 'gone');
+  $('origstate').textContent = here.includes('want') ? 'Original: waiting for your phone' : here.includes('gone') ? 'Original: too late, the camera recorded over it' : here.includes('saved') ? 'Original: in your phone\u2019s gallery' : '';
+  $('around').replaceChildren(...[[0, 'This minute'], [1, '3 minutes'], [2, '5 minutes']].map(([n, t]) => { const b = el('button', n === W.around ? 'on' : '', t); b.onclick = () => { W.around = n; origText(); }; return b; }));
+  const gb = left.reduce((a, f) => a + (/F\.mp4$/i.test(f.name) ? .3 : .2), 0);
+  $('keeporig').disabled = !!text || PREVIEW || !left.length;
+  $('keeporig').textContent = text || (left.length ? `Save the original (about ${gb.toFixed(1)} GB)` : 'Already asked for');
+  const waiting = Object.values(orig).some(k => k.s === 'want');
+  $('orignote').textContent = PREVIEW ? 'Not in the preview' : !waiting ? '' : origSeen ? `Your phone last checked ${date(origSeen / 1000, { day:'numeric', month:'short' })}, ${time(origSeen / 1000)}. It checks about every 15 minutes on Wi-Fi.` : 'Your phone hasn\u2019t checked yet. It needs app build 72 or newer.';
+}
+$('keepbtn').onclick = () => { const h = $('keepbox').hidden; $('keepbox').hidden = !h; $('keepbtn').setAttribute('aria-expanded', h); if (h) { origText(); keepText(); } };
+$('keeporig').onclick = async () => {
+  const w = W, files = sides(moment());
+  origText('Asking your phone…');
+  try {
+    orig = await call('keepOriginals', files.map(f => f.name));
+    // The small copies of the same minutes stay on Drive too.
+    const small = files.filter(f => !f.kept && f.created);
+    if (small.length) call('keepFootage', small.map(f => f.id)).then(() => small.forEach(f => { f.kept = true; }), () => {});
+    if (W === w) origText();
+    poll();
+  } catch (e) { if (W === w) { origText(); $('orignote').textContent = 'Could not ask for it: ' + e.message; } }
+};
+/** While originals are waiting and the page is in view, looks once a minute whether the phone has them. */
+function poll() {
+  clearTimeout(poll.t);
+  if (PREVIEW || !Object.values(orig).some(k => k.s === 'want')) return;
+  poll.t = setTimeout(async () => { if (!document.hidden) try { const r = await call('keepState'); orig = r.keeps; origSeen = r.seen; origText(); } catch (e) {} poll(); }, 6e4);
+}
+
 document.addEventListener('keydown', e => {
   if (C && !$('cmp').hidden) { const s = { 1:'a', 2:'b', 3:'c' }[e.key]; if (s) { C.size = s; cshow(); } else if (e.key === 'Escape') $('cclose').click(); return; }
   if (!W || e.ctrlKey || e.metaKey || e.altKey) return;
   const step = { ArrowLeft:-5, ArrowRight:5, ',':-1 / 30, '.':1 / 30 }[e.key];
   if (step) { if (Math.abs(step) < 1) play(false); go(W.at + step); }
   else if (e.key === ' ') play(!W.playing);
-  else if (e.key === 'Escape') $('wclose').click();
+  else if (e.key === 'Escape') $($('keepbox').hidden ? 'wclose' : 'keepbtn').click();
   else if (e.key === 's' || e.key === 'S') $('shot').click();
   else return;
   e.preventDefault();
