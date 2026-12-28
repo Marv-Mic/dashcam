@@ -246,9 +246,12 @@ async function footage() {
   try {
     const files = JSON.parse(await call('tripFootage', PREVIEW));
     if (PREVIEW) { standIns(files); draw(); return; }
-    const by = {};
-    files.forEach(f => { const m = f.name.match(NAME); if (!m) return; const c = by[m[1]] || (by[m[1]] = { start:Number(m[1]) }); c[m[2].toUpperCase()] = f; });
-    clips = Object.values(by).sort((a, b) => a.start - b.start);
+    // Front and rear of the same minute can start a second apart.
+    clips = [];
+    files.map(f => ({ f, m:f.name.match(NAME) })).filter(x => x.m).sort((a, b) => a.m[1] - b.m[1]).forEach(({ f, m }) => {
+      const s = Number(m[1]), side = m[2].toUpperCase(), last = clips[clips.length - 1];
+      if (last && s - last.start <= 3 && !last[side]) last[side] = f; else if (!(last && s === last.start)) clips.push({ start:s, [side]:f });
+    });
     draw();
   } catch (e) { console.log('Footage: ' + e.message); }
 }

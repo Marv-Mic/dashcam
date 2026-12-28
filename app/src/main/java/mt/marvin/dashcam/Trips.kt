@@ -15,11 +15,14 @@ object Trips {
         val maxKmh get() = points.maxOf { it.kmh }
 
         /** The route as [lat, lon] pairs, at most ~400 of them, so maps stay quick. */
-        fun thinned(): org.json.JSONArray {
+        fun thinned() = org.json.JSONArray().also { out -> few().forEach { out.put(org.json.JSONArray().put(it.lat).put(it.lon)) } }
+
+        /** Seconds from the start for each of those pairs. */
+        fun times() = org.json.JSONArray().also { out -> few().forEach { out.put(it.epoch - start) } }
+
+        private fun few(): List<Gps.Point> {
             val step = maxOf(1, points.size / 400)
-            val out = org.json.JSONArray()
-            points.filterIndexed { i, _ -> i % step == 0 || i == points.size - 1 }.forEach { out.put(org.json.JSONArray().put(it.lat).put(it.lon)) }
-            return out
+            return points.filterIndexed { i, _ -> i % step == 0 || i == points.size - 1 }
         }
     }
 

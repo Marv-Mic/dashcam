@@ -150,6 +150,7 @@ object Drive {
         if (free in 0 until 1_073_741_824L) warn(c, "Google Drive is nearly full",
             "%.1f GB left in your Google account. Clips keep uploading until it's full; free up space at one.google.com.".format(free / 1073741824.0))
         if (out.contains("storageQuota")) { warn(c, "Google Drive is full", "Saved clips are staying on your phone until you free up space in your Google account."); throw IllegalStateException("Drive full") }
+        if (o.optString("error") == "space") { warn(c, "Google Drive is nearly full", "Trip footage is waiting on your phone until there's 2 GB free in your Google account."); throw IllegalStateException("Under 2 GB free on Drive") }
         return o.optString("url").ifEmpty { throw IllegalStateException("Drive script: ${o.optString("error", out.take(200))}") }
     }
 
@@ -209,7 +210,7 @@ object Drive {
         nm.notify(2, Notification.Builder(c, "drive")
             .setSmallIcon(R.drawable.ic_launcher_fg)
             .setContentTitle("Uploaded to Google Drive")
-            .setContentText("${if (n == 1) "1 clip is" else "All $n clips are"} in Drive › Mazda 2 app › Dashcam clips and removed from your phone.")
+            .setContentText("${if (n == 1) "1 clip is" else "All $n clips are"} in Drive › Mazda 2 app and removed from your phone.")
             .setAutoCancel(true)
             .build())
     }
@@ -234,7 +235,8 @@ class UploadJob : JobService() {
                 again = true
             }
             val done = prefs.getInt("done", 0)
-            if (!again && done > 0) { Drive.notifyDone(applicationContext, done); prefs.edit().putInt("done", 0).apply() }
+            // Clips still being shrunk belong to the same batch: one notification at the end.
+            if (!again && done > 0 && PcClips.copied(applicationContext).isEmpty() && TripClips.copied(applicationContext).isEmpty()) { Drive.notifyDone(applicationContext, done); prefs.edit().putInt("done", 0).apply() }
             if (!stopped) jobFinished(params, again)
         }.start()
         return true

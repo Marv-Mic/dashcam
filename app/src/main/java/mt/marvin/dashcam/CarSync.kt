@@ -136,6 +136,7 @@ class CarSyncService : Service(), Cam.Listener {
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "mazda2:carsync").apply { setReferenceCounted(false) }
             awake?.acquire(4 * 3600_000L)
             Log.add("Auto-sync: started, giving the camera time to boot")
+            TripClips.driveStarted(applicationContext)
             Thread {
                 try {
                     // The camera switches its Wi-Fi off in parking mode and has no "Wi-Fi on at start" setting,
@@ -219,6 +220,7 @@ class CarSyncService : Service(), Cam.Listener {
                     continue
                 }
                 if (!caughtUp && caughtUpTries < 3) { caughtUpTries++; caughtUp = catchUp() }
+                if (caughtUp) TripClips.tick(applicationContext)
                 val p = try { Park.here() } catch (_: Exception) { null }
                 if (p == null) {
                     misses++
@@ -229,6 +231,7 @@ class CarSyncService : Service(), Cam.Listener {
                     val secs = if (before == null) 0L else p.epoch - before.epoch
                     val kmh = if (before == null || secs <= 0) 0f else (Gps.dist(before, p) / secs * 3.6).toFloat()
                     if (kmh < 250) {
+                        TripClips.kmh = kmh
                         val now = Gps.Point(p.epoch, p.lat, p.lon, kmh)
                         val k = kept
                         if (k == null || Gps.dist(k, now) > 15 || now.epoch - k.epoch >= 60) {
@@ -259,10 +262,11 @@ class CarSyncService : Service(), Cam.Listener {
         if (!running) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return }
         driving = false
         running = false
+        TripClips.driveEnded(applicationContext)
         Thread {
             // Let a trip sync in progress finish its current clip, then let go of the camera (unless you're saving clips).
             var waited = 0
-            while (Trips.syncing && waited < 20) { Thread.sleep(500); waited++ }
+            while ((Trips.syncing || TripClips.running) && waited < 20) { Thread.sleep(500); waited++ }
             if (running) return@Thread // the car reconnected meanwhile: leave the new sync alone
             PcClips.stop = true
             if (!SaveService.running) Cam.release(applicationContext)
