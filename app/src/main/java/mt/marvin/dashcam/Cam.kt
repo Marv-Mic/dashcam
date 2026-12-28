@@ -87,7 +87,12 @@ object Cam {
 
         val p = prefs(c)
         val ssid = p.getString("ssid", null)
-        val pass = p.getString("pass", DEFAULT_PASS) ?: DEFAULT_PASS
+        // Usually the saved password. Every third miss it tries an older or the factory one, in case the camera
+        // went back to it (this model can lose its settings when it's without power for days).
+        val passes = listOf(p.getString("pass", DEFAULT_PASS)!!, p.getString("pass_old", "")!!, DEFAULT_PASS).filter { it.length >= 8 }.distinct()
+        val other = passes.size > 1 && misses % 3 == 2
+        val pass = if (other) passes[1 + (misses / 3) % (passes.size - 1)] else passes[0]
+        if (other) Log.add("Trying the camera's earlier or factory Wi-Fi password")
         // Known camera: ask Android for exactly that Wi-Fi (it joins without asking after the first time).
         // First time we don't know its name yet: you join it once from the Wi-Fi panel and the app
         // learns the name from the camera. (Android refuses a request that matches every network.)
@@ -134,6 +139,7 @@ object Cam {
             }
             override fun onUnavailable() {
                 Log.add("Wi-Fi request: unavailable")
+                misses++
                 callback = null
                 synchronized(lock) { if (done) return }
                 l.onFailed(if (ssid == null) "Couldn't find the dashcam's Wi-Fi. Is the camera's Wi-Fi on? Tap to try again."
@@ -162,7 +168,7 @@ object Cam {
             }
         } else {
             Log.add("First time: waiting for you to join the camera's Wi-Fi")
-            l.onStatus("Join your dashcam's Wi-Fi (password 12345678). The app picks it up straight away.")
+            l.onStatus("Join your dashcam's Wi-Fi (the password is on the camera's screen). The app picks it up straight away.")
             l.onNeedWifiPanel()
         }
 
@@ -186,7 +192,27 @@ object Cam {
         }.start()
     }
 
+    @Volatile private var misses = 0
+
+    /** Gives the camera's Wi-Fi a new password, checks the camera has it, then restarts its Wi-Fi. Null when it worked. */
+    fun changePassword(c: Context, new: String): String? {
+        if (!Regex("[A-Za-z0-9]{8,16}").matches(new)) return "Use 8 to 16 letters and numbers, no spaces."
+        val p = prefs(c)
+        val old = p.getString("pass", DEFAULT_PASS)
+        return try {
+            get("/?custom=1&cmd=3004&str=$new", 8000, quiet = true) // quiet: the password stays out of the log
+            Thread.sleep(500)
+            val now = tag(get("/?custom=1&cmd=3029", 8000, quiet = true), "PASSPHRASE")
+            if (now != new) { Log.add("Camera Wi-Fi password: the camera didn't take the new one"); return "The camera didn't take it. Nothing has changed." }
+            p.edit().putString("pass_old", old).putString("pass", new).commit()
+            Log.add("Camera Wi-Fi password changed")
+            try { get("/?custom=1&cmd=3018", 4000, quiet = true) } catch (_: Exception) {} // the Wi-Fi drops here
+            null
+        } catch (e: Exception) { Log.add("Camera Wi-Fi password: ${e.javaClass.simpleName}"); "Lost the camera while changing it. Check the password on the camera's screen." }
+    }
+
     private fun use(c: Context, n: Network, h: String, fw: String) {
+        misses = 0
         Log.add("Connected: host $h, firmware $fw")
         network = n
         host = h
@@ -204,7 +230,10 @@ object Cam {
             Log.add("Camera Wi-Fi name: ${ssid ?: "unknown"}")
             if (ssid.isNullOrBlank()) return
             val e = prefs(c).edit().putString("ssid", ssid)
-            if (!pass.isNullOrBlank()) e.putString("pass", pass)
+            if (!pass.isNullOrBlank() && pass != prefs(c).getString("pass", DEFAULT_PASS)) {
+                e.putString("pass_old", prefs(c).getString("pass", DEFAULT_PASS)).putString("pass", pass)
+                Log.add("The camera's Wi-Fi password is different from the saved one; saved the camera's")
+            }
             e.apply()
         } catch (_: Exception) {}
     }

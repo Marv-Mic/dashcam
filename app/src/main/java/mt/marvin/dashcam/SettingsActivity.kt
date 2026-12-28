@@ -127,8 +127,9 @@ class SettingsActivity : Activity() {
                 override fun onTextChanged(a: CharSequence?, b: Int, cc: Int, d: Int) {}
             })
         }
-        w.addView(Ui.text(c, "Password (12345678 unless you changed it on the camera)", 13f, R.color.muted).apply { setPadding(0, dp(12), 0, dp(6)) })
+        w.addView(Ui.text(c, "Password (the camera shows it on its screen when its Wi-Fi is on)", 13f, R.color.muted).apply { setPadding(0, dp(12), 0, dp(6)) })
         w.addView(pass)
+        w.addView(Ui.button(c, "Change the camera's password") { changeWifiPassword(pass) }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
         w.addView(Ui.button(c, "Forget and pick again") {
             Cam.forget(applicationContext); Ui.toast(c, "Forgotten. Open the app in the car to pick the camera again.")
         }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
@@ -403,6 +404,34 @@ class SettingsActivity : Activity() {
                 }
             }
         }
+    }
+
+    /** Sets a new password on the camera and saves it here, so the app keeps joining by itself. */
+    private fun changeWifiPassword(field: android.widget.EditText) {
+        if (!Cam.connected) { Ui.toast(this, "Connect to the dashcam first"); return }
+        val letters = "abcdefghjkmnpqrstuvwxyz23456789"
+        val r = java.security.SecureRandom()
+        val box = android.widget.EditText(this).apply {
+            setText(String(CharArray(10) { letters[r.nextInt(letters.length)] }))
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+        }
+        val wrap = android.widget.FrameLayout(this).apply { setPadding(dp(24), dp(8), dp(24), 0); addView(box) }
+        android.app.AlertDialog.Builder(this).setTitle("New camera Wi-Fi password")
+            .setMessage("Here's a random one, or type your own: 8 to 16 letters and numbers. The app remembers it, and the camera shows it on its screen whenever its Wi-Fi is on.")
+            .setView(wrap)
+            .setPositiveButton("Change") { _, _ ->
+                val new = box.text.toString().trim()
+                thread {
+                    val problem = Cam.changePassword(applicationContext, new)
+                    runOnUiThread {
+                        if (problem == null) field.setText(new)
+                        if (!isDestroyed) android.app.AlertDialog.Builder(this).setTitle(if (problem == null) "Password changed" else "Not changed")
+                            .setMessage(problem ?: "The camera's Wi-Fi restarts now, so the connection drops. Go back and tap Connect. If the camera's Wi-Fi stays off, turn it on with its Wi-Fi button.")
+                            .setPositiveButton("OK", null).show()
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null).show()
     }
 
     private fun backupCard(): View {
