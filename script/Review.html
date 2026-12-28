@@ -53,7 +53,7 @@
   <section>
     <div id="stage"><video id="video" controls playsinline></video><video id="back" muted playsinline hidden></video><div id="novideo" hidden></div></div>
     <canvas id="wave" title="How loud it was. Click to jump there."></canvas>
-    <div class="bar"><span class="m" id="about"></span><button id="lens" hidden></button><button id="loud">Loudest moment (L)</button></div>
+    <div class="bar"><span class="m" id="about"></span><button id="lens" hidden></button><button id="loud">Go to loudest moment (L)</button></div>
     <div class="labels" id="labels"></div>
   </section>
 </main>
@@ -284,11 +284,12 @@ let ctx = null, booster = null;
 function boost() {
   if (!ctx) {
     ctx = new AudioContext();
-    const src = ctx.createMediaElementSource($('video')), cut = ctx.createBiquadFilter(), cap = ctx.createDynamicsCompressor();
+    const src = ctx.createMediaElementSource($('video')), cut = ctx.createBiquadFilter(), hiss = ctx.createBiquadFilter(), cap = ctx.createDynamicsCompressor();
     booster = ctx.createGain();
     cut.type = 'highpass'; cut.frequency.value = RUMBLE;
+    hiss.type = 'lowpass'; hiss.frequency.value = 4000; // the microphone's static is mostly above this
     cap.threshold.value = -12; cap.knee.value = 6; cap.ratio.value = 20; cap.attack.value = .002; cap.release.value = .15;
-    src.connect(cut).connect(booster).connect(cap).connect(ctx.destination);
+    src.connect(cut).connect(hiss).connect(booster).connect(cap).connect(ctx.destination);
   }
   if (ctx.state !== 'running') ctx.resume();
   setGain();
@@ -376,7 +377,8 @@ async function select(c) {
   if (turn !== wanted) return;
   setGain();
   details();
-  loudest();
+  // From the start; the button or L jumps to the loudest moment.
+  if (v.paused && !v.currentTime) v.play().catch(() => {});
   // Get the next one ready while you watch this one.
   const next = clips.slice(clips.indexOf(c) + 1).find(passes);
   if (next) { learn(next); if (next.front && next.rear) next.rear.file().catch(() => {}); }
