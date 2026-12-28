@@ -135,8 +135,10 @@ function phoneKeeps_(req) {
   const print = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, req.key));
   if (!p.getProperty('KEEPS_KEY')) p.setProperty('KEEPS_KEY', print);
   if (p.getProperty('KEEPS_KEY') !== print) return json_({ error: 'another phone is connected' });
-  const done = req.done || {}, some = Object.keys(done).length > 0;
-  const k = some ? changeKeeps_(k => Object.keys(done).forEach(n => { if (k[n] && (done[n] === 'saved' || done[n] === 'gone')) { k[n].s = done[n]; k[n].t = Date.now(); } })) : keeps_();
+  // Clips kept in the app join the same list, and their small copies move to Kept like those kept here.
+  const done = req.done || {}, add = (Array.isArray(req.add) ? req.add : []).map(String).filter(n => TRIP_NAME.test(n)).slice(0, 40);
+  if (add.length) keepFiles_(files_(folderId_(TRIPS_PATH)).filter(f => add.indexOf(f.name) >= 0).map(f => f.id));
+  const k = add.length || Object.keys(done).length ? changeKeeps_(k => { add.forEach(n => { if (!k[n]) k[n] = { s: 'want', t: Date.now() }; }); Object.keys(done).forEach(n => { if (k[n] && (done[n] === 'saved' || done[n] === 'gone')) { k[n].s = done[n]; k[n].t = Date.now(); } }); }) : keeps_();
   p.setProperty('KEEPS_SEEN', String(Date.now()));
   return json_({ ok: true, keep: Object.keys(k).filter(n => k[n].s === 'want') });
 }
@@ -144,6 +146,9 @@ function phoneKeeps_(req) {
 /** Moves footage to the Kept folder, which is never cleaned up. */
 function keepFootage(ids) {
   if (!isOwner_()) throw new Error('Only the owner can do this.');
+  keepFiles_(ids);
+}
+function keepFiles_(ids) {
   const from = folderId_(TRIPS_PATH), kept = DriveApp.getFolderById(folderId_(KEPT_PATH));
   ids.forEach(id => { const f = DriveApp.getFileById(String(id)), up = f.getParents(); if (up.hasNext() && up.next().getId() === from) f.moveTo(kept); });
 }
@@ -308,7 +313,7 @@ function doPost(e) {
         'X-Upload-Content-Type': sounds ? 'application/zip' : 'video/mp4',
         'X-Upload-Content-Length': String(req.size)
       },
-      payload: JSON.stringify({ name: req.name, parents: [folderId_(sounds ? LABELS_PATH : trip ? TRIPS_PATH : test ? TEST_PATH : FOLDER_PATH)] }),
+      payload: JSON.stringify({ name: req.name, parents: [folderId_(sounds ? LABELS_PATH : trip ? (keeps_()[req.name] ? KEPT_PATH : TRIPS_PATH) : test ? TEST_PATH : FOLDER_PATH)] }),
       muteHttpExceptions: true
     });
     const h = res.getHeaders();

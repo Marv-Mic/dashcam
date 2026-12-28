@@ -77,7 +77,7 @@ class PlayerActivity : Activity() {
         body.addView(saveBtn, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
         body.addView(Ui.button(c, "Show on map") { showMap() }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
         body.addView(Ui.button(c, "Delete from camera") { confirmDelete() }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
-        msg = Ui.text(c, "Saved clips go to the Dashcam album in your gallery.", 13f, R.color.muted).apply { setPadding(dp(4), dp(14), 0, 0) }
+        msg = Ui.text(c, if (cap.files.values.any { SaveService.keeps(this, it) }) "Keep saves the originals to your gallery now, and a small copy to your PC page on Wi-Fi." else "Saved clips go to the Dashcam album in your gallery.", 13f, R.color.muted).apply { setPadding(dp(4), dp(14), 0, 0) }
         body.addView(msg)
         col.addView(body)
         setContentView(ScrollView(c).apply { addView(col) })
@@ -145,9 +145,11 @@ class PlayerActivity : Activity() {
 
     private fun renderSave() {
         val all = cap.files.values
+        val keep = all.any { SaveService.keeps(this, it) }
         saveBtn.text = when {
-            all.all { Saved.has(this, it.name) } -> "✓ In your gallery"
+            all.all { Saved.has(this, it.name) } -> if (keep) "✓ Kept, in your gallery" else "✓ In your gallery"
             all.any { SaveService.queued(it.name) } -> "Saving…"
+            keep -> if (all.size > 1) "Keep (front and rear)" else "Keep"
             all.size > 1 -> "Save both to gallery"
             else -> "Save to gallery"
         }
@@ -158,7 +160,7 @@ class PlayerActivity : Activity() {
         player?.pause() // the camera serves one download at a time
         SaveService.save(this, cap.files.values.toList())
         saveBtn.text = "Saving…"
-        msg.text = "Saving in the background. You can go back to the list."
+        msg.text = "Saving in the background. You can go back to the list." + if (cap.files.values.any { SaveService.keeps(this, it) }) " If the connection drops, it finishes at the start of your next drive." else ""
     }
 
     private fun confirmDelete() {

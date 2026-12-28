@@ -44,6 +44,9 @@ class SaveService : Service() {
             c.startForegroundService(Intent(c, SaveService::class.java))
         }
 
+        /** Driving clips are kept: the original stays in the gallery and a small copy goes to the PC page. Others go to Drive whole. */
+        fun keeps(c: Context, clip: Clip) = Drive.on(c) && !clip.parking && clip.lens in "FR"
+
         fun queued(name: String) = queue.any { it.name == name } || current?.clip?.name == name
     }
 
@@ -76,8 +79,18 @@ class SaveService : Service() {
         val nm = getSystemService(NotificationManager::class.java)
         var lastNote = 0L
         while (true) {
-            val clip = queue.poll() ?: break
+            val first = queue.poll() ?: break
+            var clip = first
+            current = Progress(first, done, total, 0, first.size, 0.0)
             try {
+                var name: String? = null
+                if (keeps(this, first)) {
+                    val now = finished(first)
+                    clip = now.first
+                    val names = TripClips.names(this, listOf(clip) + queue.filter { keeps(this, it) }, now.second)
+                    KeepClips.request(this, names.values.toList())
+                    name = names[clip.name]
+                }
                 val uri = copy(clip) { bytes, speed ->
                     val p = Progress(clip, done, total, bytes, clip.size, speed)
                     current = p
@@ -90,7 +103,10 @@ class SaveService : Service() {
                     }
                 }
                 Saved.add(this, clip.name)
-                if (Drive.on(this)) Drive.enqueue(this, uri, clip.name, clip.size)
+                if (name != null) {
+                    KeepClips.done(this, name)
+                    try { TripClips.adopt(this, clip, name, uri) } catch (e: Exception) { Log.add("Keep: no small copy of $name: $e") }
+                } else if (Drive.on(this)) Drive.enqueue(this, uri, clip.name, clip.size)
                 listener?.onSaved(clip)
                 if (deleteAfter && Cam.delete(clip.path)) deleted++
             } catch (e: Exception) {
@@ -105,6 +121,18 @@ class SaveService : Service() {
         stopSelf()
     }
 
+    /** Waits for the camera to finish this clip, if it's still recording it. Also returns the whole list. */
+    private fun finished(clip: Clip): Pair<Clip, List<Clip>> {
+        fun number(x: Clip) = x.name.substringBeforeLast('.').substringAfterLast('_').filter(Char::isDigit).toLongOrNull() ?: 0
+        val until = System.currentTimeMillis() + 90_000
+        while (true) {
+            val all = Cam.list()
+            val now = all.firstOrNull { it.name == clip.name } ?: throw IllegalStateException("not on the camera")
+            if (all.any { it.lens == clip.lens && number(it) > number(clip) } || System.currentTimeMillis() > until) return now to all
+            Thread.sleep(4_000)
+        }
+    }
+
     private fun copy(clip: Clip, progress: (Long, Double) -> Unit): android.net.Uri {
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, clip.name)
@@ -117,7 +145,11 @@ class SaveService : Service() {
             ?: throw IllegalStateException("Gallery refused the file")
         var ok = false
         try {
-            Cam.lock.withLock {
+            val here = TripClips.onPhone(this, clip)
+            if (here != null) {
+                val n = here.inputStream().use { i -> contentResolver.openOutputStream(uri)!!.use { o -> i.copyTo(o, 1 shl 20) } }
+                if (n != clip.size) throw IllegalStateException("only $n of ${clip.size} bytes stored")
+            } else Cam.lock.withLock {
                 val (con, input) = Cam.stream(clip.path)
                 try {
                     val expected = con.contentLengthLong
