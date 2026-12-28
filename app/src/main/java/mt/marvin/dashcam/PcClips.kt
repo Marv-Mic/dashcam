@@ -97,7 +97,7 @@ object PcClips {
     }
 
     fun schedule(c: Context) {
-        if (!Drive.on(c) || copied(c).isEmpty()) return
+        if (!Drive.on(c) || copied(c).isEmpty() && TripClips.copied(c).isEmpty()) return
         c.getSystemService(JobScheduler::class.java).schedule(JobInfo.Builder(JOB, ComponentName(c, ShrinkJob::class.java))
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
             .setPersisted(true)
@@ -111,7 +111,7 @@ object PcClips {
             val out = File(small(c), f.name)
             out.delete()
             val began = System.currentTimeMillis()
-            val problem = shrink(c, f, out, stopped)
+            val problem = shrink(c, f, out, MimeTypes.VIDEO_H264, stopped) // plays in every browser
             if (stopped()) { out.delete(); return }
             if (problem == null && out.length() > 0) {
                 Log.add("PC clips: ${f.name} ${f.length() shr 20} MB -> ${out.length() shr 20} MB in ${(System.currentTimeMillis() - began) / 1000} s")
@@ -127,7 +127,7 @@ object PcClips {
 
     /** Returns what went wrong, or null. */
     @OptIn(UnstableApi::class)
-    private fun shrink(c: Context, from: File, to: File, stopped: () -> Boolean): String? {
+    internal fun shrink(c: Context, from: File, to: File, mime: String, stopped: () -> Boolean): String? {
         val thread = HandlerThread("shrink").apply { start() }
         val handler = android.os.Handler(thread.looper)
         val finished = CountDownLatch(1)
@@ -137,7 +137,7 @@ object PcClips {
             try {
                 transformer = Transformer.Builder(c)
                     .setLooper(thread.looper)
-                    .setVideoMimeType(MimeTypes.VIDEO_H264) // plays in every browser
+                    .setVideoMimeType(mime)
                     .setEncoderFactory(DefaultEncoderFactory.Builder(c)
                         .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(2_000_000).build()).build())
                     .addListener(object : Transformer.Listener {
@@ -211,6 +211,7 @@ class ShrinkJob : JobService() {
         stopped = false
         Thread {
             try { PcClips.shrinkAll(applicationContext) { stopped } } catch (e: Exception) { Log.add("PC clips: $e") }
+            try { TripClips.shrinkAll(applicationContext) { stopped } } catch (e: Exception) { Log.add("Trip footage: $e") }
             if (!stopped) jobFinished(params, false)
         }.start()
         return true

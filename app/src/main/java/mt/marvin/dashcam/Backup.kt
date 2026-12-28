@@ -63,7 +63,7 @@ object Backup {
     /** The same data worked out and ready to show, for the page on the computer. */
     private fun view(c: Context): JSONObject {
         val trips = JSONArray()
-        for (t in Trips.trips(c)) trips.put(JSONObject().put("start", t.start).put("end", t.end).put("km", t.km).put("max", t.maxKmh.toDouble()).put("p", t.thinned()))
+        for (t in Trips.trips(c)) trips.put(JSONObject().put("start", t.start).put("end", t.end).put("km", t.km).put("max", t.maxKmh.toDouble()).put("p", t.thinned()).put("t", t.times()))
         val volts = JSONArray()
         for (r in Battery.all(c)) volts.put(JSONArray().put(r.epoch).put("%.2f".format(java.util.Locale.US, r.volts).toDouble()))
         return JSONObject().put("trips", trips).put("volts", volts).put("costPerKm", Car.costPerKm(c)).put("lPer100", Car.stats(c)?.lPer100 ?: JSONObject.NULL)

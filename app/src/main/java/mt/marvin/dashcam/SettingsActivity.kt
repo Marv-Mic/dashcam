@@ -101,6 +101,40 @@ class SettingsActivity : Activity() {
         }
         tick.run()
 
+        // Trip footage
+        col.addView(Ui.label(c, "TRIP FOOTAGE ON YOUR PC"))
+        val tf = card()
+        tf.addView(Ui.text(c, "Copies a trip's front and rear clips while you drive, then shrinks and uploads them on Wi-Fi. On your PC, pick the trip and press Watch. What isn't copied when you park is picked up on your next drives. Trips leave Drive after 14 days unless you keep them. If the camera ever misses a clip, copying switches itself off.", 14f, R.color.muted))
+        val tr2 = Ui.row(c)
+        val chips = listOf("Off" to TripClips.OFF, "Next trip" to TripClips.NEXT, "Every trip" to TripClips.EVERY).map { (name, m) ->
+            Ui.chip(c, name) {}.also { it.tag = m; tr2.addView(it, Ui.lp(0, WRAP_CONTENT, 1f, if (m == TripClips.EVERY) 0 else dp(8))) }
+        }
+        chips.forEach { chip -> chip.setOnClickListener { TripClips.setMode(c, chip.tag as Int) } }
+        tf.addView(tr2, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+        val tfState = Ui.text(c, "", 13f).apply { setPadding(0, dp(8), 0, 0) }
+        tf.addView(tfState)
+        col.addView(tf)
+        var shownMode = -1
+        val tfTick = object : Runnable {
+            override fun run() {
+                if (isDestroyed) return
+                val m = TripClips.mode(c)
+                if (m != shownMode) { shownMode = m; chips.forEach { Ui.setOn(it, it.tag == m) } }
+                val left = TripClips.missing(c); val here = TripClips.copied(c).size
+                tfState.text = listOfNotNull(
+                    TripClips.problem(c).ifEmpty { null },
+                    if (m != TripClips.OFF && !Drive.on(c)) "Connect Google Drive first, further down this page." else null,
+                    if (m != TripClips.OFF && CarSync.car(c) == null) "Needs auto-sync with your car's Bluetooth." else null,
+                    if (TripClips.running) "Copying from the camera now." else null,
+                    if (left > 0) "$left clips still to copy on your next drives." else null,
+                    if (here > 0) "$here copied, waiting for Wi-Fi to shrink and upload." else null,
+                ).joinToString("\n")
+                tfState.visibility = if (tfState.text.isEmpty()) View.GONE else View.VISIBLE
+                tfState.postDelayed(this, 1500)
+            }
+        }
+        tfTick.run()
+
         // Parking sounds
         col.addView(Ui.label(c, "TEACH IT REAL BUMPS"))
         val sc = card()

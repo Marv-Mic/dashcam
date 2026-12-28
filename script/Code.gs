@@ -88,6 +88,7 @@ function reviewData() {
 function tripFootage(preview) {
   if (!isOwner_()) throw new Error('Only the owner can open this.');
   if (preview) return JSON.stringify(files_(folderId_(FOLDER_PATH)).filter(f => /F\.mp4$/i.test(f.name)));
+  cleanTrips_();
   return JSON.stringify(files_(folderId_(TRIPS_PATH)).concat(files_(folderId_(KEPT_PATH)).map(f => Object.assign(f, { kept: true }))));
 }
 
@@ -96,6 +97,17 @@ function keepFootage(ids) {
   if (!isOwner_()) throw new Error('Only the owner can do this.');
   const from = folderId_(TRIPS_PATH), kept = DriveApp.getFolderById(folderId_(KEPT_PATH));
   ids.forEach(id => { const f = DriveApp.getFileById(String(id)), up = f.getParents(); if (up.hasNext() && up.next().getId() === from) f.moveTo(kept); });
+}
+
+/**
+ * Removes trip footage two weeks after its upload, for good: the bin would still count against the storage.
+ * Only files the app named itself, only directly in Trip footage. Kept trips are in another folder and never touched.
+ */
+const TRIP_DAYS = 14;
+function cleanTrips_() {
+  const before = Date.now() - TRIP_DAYS * 86400000;
+  files_(folderId_(TRIPS_PATH)).filter(f => /^trip_\d{10}_[\w-]{8,40}\.mp4$/i.test(f.name) && Date.parse(f.created) < before).forEach(f =>
+    UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + f.id, { method: 'delete', headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true }));
 }
 
 function files_(folder) {
@@ -188,8 +200,14 @@ function doPost(e) {
   if (req.action === 'backup') return saveBackup_(req.data, req.self);
   if (req.action === 'start') {
     // Only dashcam videos and the app's sound samples, of a sensible size, nothing else.
+    const trip = /^trip_\d{10}_[\w-]{8,40}\.mp4$/i.test(String(req.name));
     const sounds = /^Mazda 2 parking sounds[\w ().-]{0,40}\.zip$/.test(String(req.name));
     if (!(sounds || /^[\w.-]{1,80}\.mp4$/i.test(String(req.name))) || !(Number(req.size) > 0 && Number(req.size) < 2e9)) return json_({ error: 'not a dashcam clip' });
+    if (trip) {
+      try { cleanTrips_(); } catch (x) { console.log('Clean-up: ' + x); }
+      const free = freeBytes_();
+      if (free >= 0 && free < 2147483648) return json_({ error: 'space', free: free });
+    }
     const res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', {
       method: 'post',
       contentType: 'application/json; charset=UTF-8',
@@ -198,7 +216,7 @@ function doPost(e) {
         'X-Upload-Content-Type': sounds ? 'application/zip' : 'video/mp4',
         'X-Upload-Content-Length': String(req.size)
       },
-      payload: JSON.stringify({ name: req.name, parents: [folderId_(sounds ? LABELS_PATH : FOLDER_PATH)] }),
+      payload: JSON.stringify({ name: req.name, parents: [folderId_(sounds ? LABELS_PATH : trip ? TRIPS_PATH : FOLDER_PATH)] }),
       muteHttpExceptions: true
     });
     const h = res.getHeaders();
