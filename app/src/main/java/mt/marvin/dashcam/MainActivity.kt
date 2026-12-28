@@ -72,7 +72,14 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
         }
         val title = Ui.row(c).apply { gravity = Gravity.CENTER_VERTICAL }
         val name = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
-        name.addView(Ui.text(c, Car.PLATE, 12f, R.color.muted, bold = true).apply { letterSpacing = 0.12f })
+        // The plate is typed in once; touch and hold to change it.
+        name.addView(Ui.text(c, "", 12f, R.color.muted, bold = true).apply {
+            letterSpacing = 0.12f
+            fun show() { text = Car.plate(c).ifEmpty { "Add number plate" } }
+            show()
+            setOnClickListener { if (Car.plate(c).isEmpty()) Car.askPlate(this@MainActivity) { show() } }
+            setOnLongClickListener { Car.askPlate(this@MainActivity) { show() }; true }
+        })
         name.addView(Ui.text(c, Car.NAME, 30f, bold = true).apply { setPadding(0, dp(2), 0, dp(2)) })
         title.addView(name, Ui.lp(0, WRAP_CONTENT, 1f))
         title.addView(iconButton(R.drawable.ic_settings, "Settings") { startActivity(Intent(c, SettingsActivity::class.java)) },

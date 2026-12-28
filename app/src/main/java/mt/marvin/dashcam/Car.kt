@@ -7,7 +7,6 @@ import org.json.JSONObject
 /** The car itself: fill-ups, measured fuel use and running costs per km. */
 object Car {
     const val NAME = "Mazda 2"
-    const val PLATE = "ABC 123"
 
     // Until there are two full fill-ups: a typical petrol Mazda 2 and Malta's fixed pump price (Nov 2026).
     const val DEFAULT_L_PER_100 = 5.5
@@ -16,6 +15,27 @@ object Car {
     class Fill(val time: Long, val odo: Int, val litres: Double, val euros: Double, val full: Boolean)
 
     private fun p(c: Context) = c.getSharedPreferences("car", Context.MODE_PRIVATE)
+
+    /** Typed in once and kept on this phone only: never in the code or the backup. */
+    fun plate(c: Context): String = p(c).getString("plate", "") ?: ""
+
+    /** Asks for the number plate, then calls done. */
+    fun askPlate(a: android.app.Activity, done: () -> Unit) {
+        val box = android.widget.EditText(a).apply {
+            setText(plate(a)); setSingleLine(); hint = "ABC 123"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            filters = arrayOf(android.text.InputFilter.LengthFilter(12))
+        }
+        val pad = (20 * a.resources.displayMetrics.density).toInt()
+        val frame = android.widget.FrameLayout(a).apply { setPadding(pad, 0, pad, 0); addView(box) }
+        android.app.AlertDialog.Builder(a).setTitle("Your number plate")
+            .setMessage("Shown at the top of the app. It stays on this phone.")
+            .setView(frame).setNegativeButton("Cancel", null)
+            .setPositiveButton("Save") { _, _ ->
+                p(a).edit().putString("plate", box.text.toString().trim().uppercase()).apply()
+                done()
+            }.show()
+    }
 
     fun fills(c: Context): List<Fill> {
         val a = JSONArray(p(c).getString("fills", "[]"))

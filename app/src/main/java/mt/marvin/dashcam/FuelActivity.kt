@@ -53,7 +53,7 @@ class FuelActivity : Activity() {
         val c = this
         col.removeAllViews()
         col.addView(Ui.text(c, "Fuel and costs", 26f, bold = true))
-        col.addView(Ui.text(c, "${Car.NAME} · ${Car.PLATE}", 14f, R.color.muted).apply { setPadding(0, dp(4), 0, 0) })
+        col.addView(Ui.text(c, listOf(Car.NAME, Car.plate(c)).filter { it.isNotEmpty() }.joinToString(" · "), 14f, R.color.muted).apply { setPadding(0, dp(4), 0, 0) })
 
         // Summary
         col.addView(Ui.label(c, "FUEL USE"))
