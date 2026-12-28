@@ -174,8 +174,7 @@ class CarSyncService : Service(), Cam.Listener {
 
     /** Once per drive: voice control on for next time, then the trips the app hasn't read yet. */
     private fun catchUp(): Boolean {
-        try { if (Cam.status()[9227] == 0) Log.add("Auto-sync: voice control on -> ${Cam.set(9227, 1)}") }
-        catch (e: Exception) { Log.add("Auto-sync: couldn't check voice control: $e") }
+        try { Keep.check(applicationContext) } catch (e: Exception) { Log.add("Auto-sync: couldn't check the camera's settings: $e") }
         val clips = try { Cam.list() } catch (_: Exception) { emptyList() }
         if (clips.isEmpty()) return false
         MainActivity.captures = Capture.group(clips)

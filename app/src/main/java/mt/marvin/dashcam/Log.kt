@@ -24,6 +24,17 @@ object Log {
     }
 
     @Synchronized fun add(s: String) {
+        // The same thing over and over is written once, then counted.
+        if (s == last) { repeats++; return }
+        if (repeats > 0) put("(the line above happened $repeats more times)")
+        last = s; repeats = 0
+        put(s)
+    }
+
+    private var last = ""
+    private var repeats = 0
+
+    private fun put(s: String) {
         val line = "${LocalDateTime.now().format(fmt)} $s".replace('\n', ' ')
         lines.addLast(line)
         while (lines.size > 300) lines.removeFirst()

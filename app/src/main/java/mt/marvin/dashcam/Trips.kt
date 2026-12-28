@@ -40,28 +40,7 @@ object Trips {
 
     /** Every position we have: the clips' own GPS, plus what was logged live for drives whose clips aren't read yet. */
     @Synchronized fun all(c: Context): List<Gps.Point> {
-        val clips = load(file(c))
-        val live = load(liveFile(c))
-        if (live.isEmpty()) return clips
-        return (clips + fillIn(clips, live)).sortedBy { it.epoch }.distinctBy { it.epoch }
-    }
-
-    /**
-     * The live points that no clip covers. Clip times come from the camera and live ones from the phone, so if a
-     * drive's route matches the clips a whole number of hours apart, the live points are moved onto the clips' time.
-     */
-    internal fun fillIn(clips: List<Gps.Point>, live: List<Gps.Point>): List<Gps.Point> {
-        val byTime = java.util.TreeMap<Long, Gps.Point>()
-        for (p in clips) byTime[p.epoch] = p
-        fun near(t: Long, s: Long) = listOfNotNull(byTime.floorEntry(t), byTime.ceilingEntry(t))
-            .minByOrNull { kotlin.math.abs(it.key - t) }?.takeIf { kotlin.math.abs(it.key - t) <= s }?.value
-        val out = ArrayList<Gps.Point>()
-        for (drive in split(live)) {
-            val best = listOf(0L, 1L, -1L, 2L, -2L).map { it * 3600 }
-                .maxByOrNull { h -> drive.count { p -> near(p.epoch + h, 5)?.let { Gps.dist(it, p) < 200 } == true } } ?: 0L
-            for (p in drive) if (near(p.epoch + best, 15) == null) out += Gps.Point(p.epoch + best, p.lat, p.lon, p.kmh)
-        }
-        return out
+        return Align.merge(load(file(c)), load(liveFile(c)))
     }
 
     private fun split(pts: List<Gps.Point>): List<List<Gps.Point>> {
@@ -116,7 +95,8 @@ object Trips {
                     while (SaveService.running || Thumbs.paused) Thread.sleep(1000) // saving and playing come first
                     progress = "Logging trips ${i + 1} of ${todo.size}"
                     onChange?.invoke()
-                    val pts = try { Gps.read(clip.path, every = 5, quiet = true) } catch (e: Exception) { Log.add("GPS failed: $e"); null } ?: continue
+                    val pts = try { Gps.read(clip.path, every = 5, quiet = true) } catch (e: Exception) { Log.add("GPS failed: $e"); null }
+                    if (pts == null) { if (Cam.stillThere(c)) continue else break }
                     read++; points += pts.size
                     if (pts.isNotEmpty()) { append(c, pts); Park.update(c, pts.last()) }
                     // A driving clip with no position yet (no GPS fix) gets another try next time; parked ones don't.
