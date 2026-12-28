@@ -38,7 +38,7 @@
   #more { display:block; margin:8px auto 0; }
   .mapbox { position:sticky; top:16px; margin:16px 16px 16px 0; height:min(640px,calc(100vh - 32px)); border-radius:16px; overflow:hidden; background:var(--bg); }
   #map { position:absolute; inset:0; }
-  #info { position:absolute; left:12px; top:12px; display:flex; align-items:center; gap:22px; padding:12px 12px 12px 20px; border-radius:16px; background:var(--card); box-shadow:0 2px 10px #0004; }
+  #info { position:absolute; z-index:1; left:12px; top:12px; display:flex; align-items:center; gap:22px; padding:12px 12px 12px 20px; border-radius:16px; background:var(--card); box-shadow:0 2px 10px #0004; }
   #info b { display:block; font-size:17px; font-weight:600; font-variant-numeric:tabular-nums; }
   #key { position:absolute; inset:0; display:grid; place-content:center; justify-items:center; gap:12px; padding:24px; text-align:center; }
   #key form { display:flex; gap:8px; } #key input { width:300px; max-width:50vw; padding:9px 14px; border:1px solid var(--line); border-radius:12px; background:var(--card); }
@@ -49,6 +49,25 @@
   th { color:var(--muted); font-size:13px; border:0; padding-top:0; }
   svg text { fill:var(--muted); font-size:12px; }
   footer { display:flex; align-items:center; justify-content:center; gap:12px; margin-top:28px; }
+  .trip i { font-style:normal; color:var(--accent); } .trip.on i { color:inherit; }
+  /* A trip's footage: front big, rear beside the map, one timeline under everything. */
+  #watch { position:fixed; inset:0; z-index:5; display:grid; grid-template:auto minmax(0,1fr) auto / minmax(0,1fr); gap:12px; padding:14px 20px 16px; background:var(--bg); }
+  #watch .bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  #standin { padding:5px 14px; border-radius:20px; background:var(--chip); color:var(--chipfg); }
+  #screens { display:grid; min-height:0; gap:12px; grid-template:minmax(0,1fr) minmax(0,1fr) / minmax(0,2.2fr) minmax(0,1fr); }
+  .screen { position:relative; overflow:hidden; border-radius:16px; background:#000; cursor:pointer; min-height:0; }
+  .screen.big { grid-column:1; grid-row:1 / 3; } .screen.small { grid-column:2; grid-row:1; }
+  .screen video { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; visibility:hidden; } .screen video.now { visibility:visible; }
+  .screen span { position:absolute; left:12px; top:10px; padding:3px 11px; border-radius:14px; background:#000a; color:#fff; font-size:13px; }
+  .screen em { position:absolute; inset:0; display:grid; place-content:center; color:#fff; font-style:normal; }
+  #watch .mapbox { position:relative; top:0; margin:0; height:auto; grid-column:2; grid-row:2; }
+  #watch #info { display:none; }
+  #seek { position:relative; height:34px; cursor:pointer; touch-action:none; }
+  #seek div { position:absolute; top:12px; height:10px; background:var(--line); border-radius:3px; }
+  #seek b { position:absolute; top:12px; left:0; height:10px; border-radius:3px; background:var(--accent); pointer-events:none; opacity:.55; }
+  #seek u { position:absolute; top:4px; width:5px; margin-left:-2px; height:26px; border-radius:3px; background:var(--accent); pointer-events:none; }
+  #clock { font-size:17px; font-weight:600; font-variant-numeric:tabular-nums; min-width:92px; }
+  @media (max-width:900px) { #screens { grid-template:2fr 1fr 1fr / 1fr; } .screen.big { grid-row:1; } .screen.small { grid-column:1; grid-row:2; } #watch .mapbox { grid-column:1; grid-row:3; order:0; } }
   [hidden] { display:none !important; }
   @media (max-width:900px) { main { padding:20px 14px 40px; } .stats { grid-template-columns:1fr 1fr; } .stats > div { border:0; padding:14px 18px; } .trips,.low { grid-template-columns:1fr; } .mapbox { position:relative; top:0; order:-1; margin:12px 12px 0; height:360px; } #info { right:12px; gap:14px; flex-wrap:wrap; } }
 </style></head>
@@ -70,6 +89,15 @@
   </section>
   <footer id="pick" hidden><span class="m">This is the new layout.</span><button class="btn" id="keep">Keep this layout</button></footer>
 </div></main>
+<div id="watch" hidden>
+  <div class="bar"><h2 id="wtitle"></h2><span id="standin" hidden></span><span class="grow"></span><button class="quiet" id="keeptrip"></button><button class="btn" id="wclose">Close</button></div>
+  <div id="screens">
+    <div class="screen big" id="sF"><video playsinline></video><video playsinline></video><span>Front</span><em hidden></em></div>
+    <div class="screen small" id="sR"><video playsinline muted></video><video playsinline muted></video><span>Rear</span><em hidden></em></div>
+  </div>
+  <div><div id="seek" role="slider" tabindex="0" aria-label="Position in the trip"><b></b><u></u></div>
+  <div class="bar"><button class="btn" id="play">Play</button><span id="clock"></span><span class="grow"></span><div class="seg" id="rate"></div><button class="quiet" id="mute">Mute</button><button class="btn" id="shot">Save picture</button></div></div>
+</div>
 <script>
 const $ = id => document.getElementById(id);
 const dark = matchMedia('(prefers-color-scheme:dark)').matches;
@@ -87,11 +115,11 @@ function start(text) {
   if (!text) { $('when').textContent = 'No backup yet. In the app: gear › Backup and new phone › Back up now.'; return; }
   D = JSON.parse(text);
   const v = D.view;
-  trips = v.trips.map(t => ({ start:Number(t.start), end:Number(t.end), km:Number(t.km), max:Number(t.max), p:t.p.map(q => [Number(q[0]), Number(q[1])]) }));
+  trips = v.trips.map(t => ({ start:Number(t.start), end:Number(t.end), km:Number(t.km), max:Number(t.max), p:t.p.map(q => [Number(q[0]), Number(q[1])]), t:t.t && t.t.map(Number) }));
   $('when').textContent = 'Backed up ' + date(D.made) + ', ' + time(D.made);
   $('page').hidden = false;
   stats(v); fuel(); volts(v.volts.map(r => [Number(r[0]), Number(r[1])]));
-  draw();
+  draw(); footage();
   google.script.run.withSuccessHandler(m => {
     $('pick').hidden = m.kept;
     if (m.key) loadMap(m.key); else askKey(m.full ? 'This month\'s free map views are used up. The map is back next month.' : 'Add your Google Maps key to see the map.', m.full);
@@ -114,7 +142,8 @@ function loadMap(key) {
     const night = [c('#242f3e', 'geometry'), c('#9aa0a6', 'labels.text.fill'), c('#242f3e', 'labels.text.stroke'), c('#38414e', 'geometry', 'road'), c('#212a37', 'geometry.stroke', 'road'), c('#5f6670', 'geometry', 'road.highway'), c('#17263c', 'geometry', 'water')];
     // The wheel scrolls the page; zoom with the buttons, a double-click or two fingers.
     map = new google.maps.Map($('map'), { center:{ lat:35.9, lng:14.4 }, zoom:11, scrollwheel:false, zoomControl:true, cameraControl:false, gestureHandling:'greedy', streetViewControl:false, mapTypeControl:false, clickableIcons:false, styles:(dark ? night : []).concat(hide) });
-    drawMap();
+    map.addListener('click', e => { if (W) goTo(e.latLng); });
+    drawMap(); if (W) mark();
   };
   const x = document.createElement('script');
   x.src = 'https://maps.googleapis.com/maps/api/js?v=weekly&loading=async&callback=mapReady&key=' + encodeURIComponent(key);
@@ -176,6 +205,7 @@ function draw() {
     if (d !== day) rows.push(el('div', 'day', day = d));
     const b = el('button', 'trip' + (i === sel ? ' on' : ''));
     b.append(el('span', '', `${time(t.start)} – ${time(t.end)}`), el('span', '', t.km.toFixed(1) + ' km'), el('span', 'm', `max ${t.max.toFixed(0)} km/h`), el('span', 'm', '≈ €' + (t.km * cost).toFixed(2)));
+    if (clipsOf(t).length) b.children[2].append(el('i', '', ' · footage'));
     b.onclick = () => select(i); rows.push(b);
   });
   $('list').replaceChildren(...rows);
@@ -187,7 +217,7 @@ function draw() {
   if (t) {
     const cell = (a, b) => { const c = el('div'); c.append(el('span', 'm', a), el('b', '', b)); return c; };
     const all = el('button', 'quiet', 'Show all'); all.onclick = () => select(sel);
-    $('info').replaceChildren(cell(date(t.start), t.km.toFixed(1) + ' km'), cell('Time', Math.round((t.end - t.start) / 60) + ' min'), cell('Top speed', t.max.toFixed(0) + ' km/h'), cell('Fuel', '≈ €' + (t.km * cost).toFixed(2)), all);
+    $('info').replaceChildren(cell(date(t.start), t.km.toFixed(1) + ' km'), cell('Time', Math.round((t.end - t.start) / 60) + ' min'), cell('Top speed', t.max.toFixed(0) + ' km/h'), cell('Fuel', '≈ €' + (t.km * cost).toFixed(2)), ...(clipsOf(t).length ? [watchButton(t)] : []), all);
   }
   drawMap();
 }
@@ -196,14 +226,216 @@ function drawMap() {
   if (!map) return;
   lines.forEach(l => l.setMap(null)); lines = [];
   const bounds = new google.maps.LatLngBounds();
-  shown().forEach((t, i) => { const on = i === sel, path = t.p.map(q => ({ lat:q[0], lng:q[1] }));
+  shown().forEach((t, i) => { if (W && t !== W.t) return; const on = i === sel, path = t.p.map(q => ({ lat:q[0], lng:q[1] }));
     // Small arrows inside the selected line show the direction.
     const l = new google.maps.Polyline({ map, path, zIndex:on ? 1 : 0, strokeColor:css(on ? '--accent' : '--route'), strokeWeight:on ? 6 : 4, strokeOpacity:sel < 0 || on ? .9 : .25,
       icons:on ? [{ repeat:'64px', offset:'32px', icon:{ path:'M -2.2 1.2 L 0 -1.4 L 2.2 1.2', scale:1, strokeColor:css('--card'), strokeOpacity:1, strokeWeight:1.3, fillOpacity:0 } }] : [] });
-    l.addListener('click', () => select(i));
+    l.addListener('click', e => W ? goTo(e.latLng) : select(i));
     lines.push(l); if (sel < 0 || on) path.forEach(q => bounds.extend(q)); });
-  if (!bounds.isEmpty()) map.fitBounds(bounds, { top:sel < 0 ? 32 : 96, right:48, bottom:32, left:48 });
+  if (!bounds.isEmpty()) map.fitBounds(bounds, { top:sel < 0 || W ? 32 : 96, right:48, bottom:32, left:48 });
 }
+
+// ---------------------------------------------------------------- a trip's footage, front and rear
+const PREVIEW = document.body.hasAttribute('data-preview');
+const DAYS = 14;
+const NAME = /^trip_(\d{10})_\w+?([FR])\.mp4$/i;
+const call = (name, ...a) => new Promise((ok, no) => google.script.run.withSuccessHandler(ok).withFailureHandler(no)[name](...a));
+let clips = [], W = null;
+
+async function footage() {
+  try {
+    const files = JSON.parse(await call('tripFootage', PREVIEW));
+    if (PREVIEW) { standIns(files); draw(); return; }
+    const by = {};
+    files.forEach(f => { const m = f.name.match(NAME); if (!m) return; const c = by[m[1]] || (by[m[1]] = { start:Number(m[1]) }); c[m[2].toUpperCase()] = f; });
+    clips = Object.values(by).sort((a, b) => a.start - b.start);
+    draw();
+  } catch (e) { console.log('Footage: ' + e.message); }
+}
+/** Preview only: parked clips play in place of the newest trips' own footage. */
+function standIns(files) {
+  if (!files.length) return;
+  let n = 0;
+  trips.slice(0, 3).forEach(t => { for (let s = t.start; s < t.end; s += 60) { clips.push({ start:s, F:files[n % files.length], R:files[(n + 7) % files.length] }); n++; } });
+  clips.sort((a, b) => a.start - b.start);
+}
+const clipsOf = t => clips.filter(c => c.start > t.start - 120 && c.start <= t.end + 60);
+function watchButton(t) { const b = el('button', 'btn', 'Watch'); b.onclick = () => watch(t); return b; }
+
+let token = null, tokenAt = 0;
+async function access() { if (!token || Date.now() - tokenAt > 20 * 6e4) { token = await call('driveToken'); tokenAt = Date.now(); } return token; }
+/** The last clips stay in memory, so scrubbing back doesn't download them again. */
+const held = new Map();
+function load(f) {
+  let p = held.get(f.id);
+  if (p) held.delete(f.id);
+  else p = (async () => {
+    const r = await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`, { headers:{ Authorization:'Bearer ' + await access() } });
+    if (!r.ok) throw new Error('Drive said ' + r.status);
+    return URL.createObjectURL(new Blob([await r.arrayBuffer()], { type:'video/mp4' }));
+  })().catch(e => { held.delete(f.id); throw e; });
+  held.set(f.id, p);
+  while (held.size > 16) { const [id, old] = held.entries().next().value; held.delete(id); old.then(u => URL.revokeObjectURL(u), () => {}); }
+  return p;
+}
+
+function watch(t) {
+  const list = clipsOf(t).map(c => ({ start:c.start, F:c.F, R:c.R, len:60 }));
+  list.forEach((c, i) => { if (list[i + 1]) c.len = Math.min(60, list[i + 1].start - c.start); });
+  const last = list[list.length - 1];
+  W = { t, list, from:list[0].start, to:last.start + last.len, i:-1, at:0, playing:false, rate:1, want:0, kept:list.every(c => [c.F, c.R].every(f => !f || f.kept)) };
+  $('wtitle').textContent = `${date(t.start)}, ${time(t.start)} – ${time(t.end)}`;
+  $('standin').hidden = !PREVIEW;
+  $('standin').textContent = 'Preview: parked clips are standing in for your driving footage';
+  $('watch').hidden = false; document.body.style.overflow = 'hidden';
+  $('screens').append(document.querySelector('.mapbox')); drawMap();
+  $('seek').querySelectorAll('div').forEach(x => x.remove());
+  list.forEach(c => { const d = el('div'); d.style.left = `calc(${pct(c.start)}% + 1px)`; d.style.width = `calc(${pct(c.start + c.len) - pct(c.start)}% - 1px)`; $('seek').prepend(d); });
+  keepText(); rates(); play(false); go(W.from);
+}
+const pct = s => (s - W.from) / (W.to - W.from) * 100;
+$('wclose').onclick = () => {
+  play(false); W = null;
+  document.querySelectorAll('.screen video').forEach(v => { v.removeAttribute('src'); v.load(); v.clip = null; v.classList.remove('now'); });
+  document.querySelector('.trips').append(document.querySelector('.mapbox'));
+  $('watch').hidden = true; document.body.style.overflow = '';
+  if (dot) dot.setMap(null);
+  drawMap();
+};
+
+const side = s => [...$('s' + s).querySelectorAll('video')];
+const now = s => side(s).find(v => v.classList.contains('now'));
+/** The screen that sets the pace: the front, or the rear where there is no front clip. */
+const lead = () => W.list[W.i] && now(W.list[W.i].F ? 'F' : 'R');
+
+/** Jumps to a moment, given in seconds since 1970. A gap in the footage jumps to the next clip. */
+function go(s) {
+  s = Math.max(W.from, Math.min(W.to - .1, s));
+  let i = W.list.findIndex(c => s < c.start + c.len);
+  if (i < 0) i = W.list.length - 1;
+  s = Math.max(s, W.list[i].start);
+  W.at = s; mark();
+  const off = s - W.list[i].start;
+  if (i === W.i) { for (const x of 'FR') { const v = now(x); if (v && v.readyState) v.currentTime = Math.min(off, v.duration - .05); } return; }
+  W.i = i;
+  const turn = ++W.want;
+  // While scrubbing, only the clip you stop on is downloaded.
+  clearTimeout(go.wait);
+  go.wait = setTimeout(() => { if (W && turn === W.want) for (const x of 'FR') open1(x, i, turn); }, W.sliding ? 180 : 0);
+}
+async function open1(x, i, turn) {
+  const f = W.list[i][x], note = $('s' + x).querySelector('em');
+  const say = m => { note.hidden = !m; note.textContent = m || ''; };
+  if (!f) { side(x).forEach(v => { v.classList.remove('now'); v.pause(); }); say('No footage for this minute'); return; }
+  const vs = side(x), old = now(x);
+  let v = vs.find(q => q.clip === f && q.at === i);
+  if (!v) {
+    v = vs.find(q => q !== old) || vs[1];
+    const slow = setTimeout(() => { if (W && turn === W.want) say('Loading…'); }, 250);
+    try { const u = await load(f); if (!W || turn !== W.want) return; v.src = u; v.clip = f; v.at = i; }
+    catch (e) { say('Could not load this clip: ' + e.message); return; }
+    finally { clearTimeout(slow); }
+  }
+  const set = () => {
+    if (!W || turn !== W.want || v.clip !== f) return;
+    const show = () => { if (!W || turn !== W.want) return; vs.forEach(q => { q.classList.toggle('now', q === v); if (q !== v) q.pause(); }); say(''); v.playbackRate = W.rate; if (W.playing) v.play().catch(() => {}); ahead(x, i); };
+    const off = Math.min(W.at - W.list[i].start, v.duration - .05);
+    if (Math.abs(v.currentTime - off) > .05) { v.addEventListener('seeked', show, { once:true }); v.currentTime = off; } else if (v.readyState >= 2) show(); else v.addEventListener('loadeddata', show, { once:true });
+  };
+  if (v.readyState) set(); else v.addEventListener('loadedmetadata', set, { once:true });
+}
+/** Gets the next minute ready, so it carries on without a pause. */
+async function ahead(x, i) {
+  const c = W.list[i + 1]; if (!c || !c[x]) return;
+  try { const u = await load(c[x]); const v = side(x).find(q => !q.classList.contains('now')); if (W && W.i === i && v && !(v.clip === c[x] && v.at === i + 1)) { v.src = u; v.clip = c[x]; v.at = i + 1; } } catch (e) {}
+}
+function next() { if (W.i + 1 < W.list.length) go(W.list[W.i + 1].start); else play(false); }
+document.querySelectorAll('.screen video').forEach(v => { v.onended = () => { if (W && v === lead() && W.playing) next(); }; });
+
+function play(on) {
+  if (!W) return;
+  if (on && W.at >= W.to - .3) go(W.from);
+  W.playing = on; $('play').textContent = on ? 'Pause' : 'Play';
+  for (const x of 'FR') { const v = now(x); if (v && v.src) on ? v.play().catch(() => {}) : v.pause(); }
+  cancelAnimationFrame(play.f); if (on) play.f = requestAnimationFrame(tick);
+}
+function tick() {
+  if (!W || !W.playing) return;
+  const c = W.list[W.i], v = lead(), back = now('R');
+  if (v && v.at === W.i && !v.seeking && !W.sliding) {
+    W.at = c.start + Math.min(v.currentTime, c.len);
+    if (back && back !== v && back.at === W.i && !back.seeking && Math.abs(back.currentTime - v.currentTime) > .3) back.currentTime = v.currentTime;
+    mark();
+    if (v.currentTime >= c.len) next();
+  }
+  play.f = requestAnimationFrame(tick);
+}
+
+// ---- where the car was at that moment
+let dot = null;
+function mark() {
+  $('seek').querySelector('b').style.width = $('seek').querySelector('u').style.left = pct(W.at) + '%';
+  $('clock').textContent = new Date(W.at * 1000).toLocaleTimeString('en-GB');
+  $('seek').setAttribute('aria-valuetext', $('clock').textContent);
+  if (!map) return;
+  const { p, start, end } = W.t, times = W.t.t, n = p.length - 1;
+  let i, k;
+  if (times) { const s = W.at - start; i = times.findIndex(x => x > s) - 1; if (i < -1) i = n - 1; if (i < 0) i = 0; k = (s - times[i]) / Math.max(1, times[i + 1] - times[i]); }
+  else { const x = Math.max(0, Math.min(1, (W.at - start) / (end - start))) * n; i = Math.min(n - 1, Math.floor(x)); k = x - i; }
+  k = Math.max(0, Math.min(1, k));
+  const at = { lat:p[i][0] + (p[i + 1][0] - p[i][0]) * k, lng:p[i][1] + (p[i + 1][1] - p[i][1]) * k };
+  if (!dot) dot = new google.maps.Marker({ zIndex:9, clickable:false, icon:{ path:google.maps.SymbolPath.CIRCLE, scale:9, fillColor:'#fff', fillOpacity:1, strokeColor:css('--accent'), strokeWeight:5 } });
+  dot.setPosition(at); if (dot.getMap() !== map) dot.setMap(map);
+}
+/** A click on the map goes to the moment the car was closest to that point. */
+function goTo(ll) {
+  const { p, start, end } = W.t, k = Math.cos(ll.lat() * Math.PI / 180);
+  let best = 0, d = 1e9;
+  p.forEach((q, i) => { const e = Math.hypot(q[0] - ll.lat(), (q[1] - ll.lng()) * k); if (e < d) { d = e; best = i; } });
+  go(start + (W.t.t ? W.t.t[best] : best / (p.length - 1) * (end - start)));
+}
+
+// ---- controls
+const seekAt = e => { const r = $('seek').getBoundingClientRect(); go(W.from + (e.clientX - r.left) / r.width * (W.to - W.from)); };
+$('seek').onpointerdown = e => { $('seek').setPointerCapture(e.pointerId); W.sliding = true; seekAt(e); };
+$('seek').onpointermove = e => { if (W && W.sliding) seekAt(e); };
+$('seek').onpointerup = $('seek').onpointercancel = () => { if (W) W.sliding = false; };
+$('play').onclick = () => play(!W.playing);
+$('mute').onclick = () => { const m = !side('F')[0].muted; side('F').forEach(v => { v.muted = m; }); $('mute').textContent = m ? 'Sound on' : 'Mute'; };
+for (const x of 'FR') $('s' + x).onclick = () => { if ($('s' + x).classList.contains('big')) return play(!W.playing); for (const y of 'FR') { $('s' + y).classList.toggle('big', x === y); $('s' + y).classList.toggle('small', x !== y); } };
+function rates() {
+  $('rate').replaceChildren(...[1, 2, 4].map(r => { const b = el('button', r === W.rate ? 'on' : '', r + '×'); b.onclick = () => { W.rate = r; document.querySelectorAll('.screen video').forEach(v => { v.playbackRate = r; }); rates(); }; return b; }));
+}
+$('shot').onclick = () => {
+  const big = $('sF').classList.contains('big') ? 'F' : 'R', v = now(big);
+  if (!v || !v.videoWidth) return;
+  const c = el('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+  const d = new Date(W.at * 1000), two = n => String(n).padStart(2, '0');
+  c.toBlob(b => { const a = el('a'); a.href = URL.createObjectURL(b); a.download = `Mazda 2 ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())} ${big === 'F' ? 'front' : 'rear'}.jpg`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9e3); }, 'image/jpeg', .95);
+};
+function keepText(text) {
+  const files = W.list.flatMap(c => [c.F, c.R]).filter(f => f && f.created), first = Math.min(...files.map(f => Date.parse(f.created)));
+  $('keeptrip').disabled = !!text;
+  $('keeptrip').textContent = text || (W.kept ? 'Kept' : PREVIEW ? 'Keep this trip' : `Keep this trip (leaves Drive ${date(first / 1000 + DAYS * 86400, { day:'numeric', month:'short' })})`);
+}
+$('keeptrip').onclick = async () => {
+  if (W.kept) return;
+  if (PREVIEW) { keepText('Not in the preview'); return; }
+  const w = W, files = w.list.flatMap(c => [c.F, c.R]).filter(f => f && !f.kept);
+  keepText('Keeping…');
+  try { for (let i = 0; i < files.length; i += 20) { await call('keepFootage', files.slice(i, i + 20).map(f => f.id)); files.slice(i, i + 20).forEach(f => { f.kept = true; }); } w.kept = true; if (W === w) keepText(); }
+  catch (e) { if (W === w) { keepText(); $('keeptrip').textContent = 'Could not keep it: ' + e.message; } }
+};
+document.addEventListener('keydown', e => {
+  if (!W || e.ctrlKey || e.metaKey || e.altKey) return;
+  const step = { ArrowLeft:-5, ArrowRight:5, ',':-1 / 30, '.':1 / 30 }[e.key];
+  if (step) { if (Math.abs(step) < 1) play(false); go(W.at + step); }
+  else if (e.key === ' ') play(!W.playing);
+  else if (e.key === 'Escape') $('wclose').click();
+  else if (e.key === 's' || e.key === 'S') $('shot').click();
+  else return;
+  e.preventDefault();
+});
 
 $('keep').onclick = () => google.script.run.withSuccessHandler(() => { $('pick').hidden = true; }).keepNewLayout();
 $('review').onclick = () => google.script.run.withSuccessHandler(u => open(u + '?page=review', '_top')).pageUrl();
