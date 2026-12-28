@@ -55,7 +55,7 @@ object Samples {
                         got++
                     } catch (e: Exception) {
                         o.put("problem", "$e")
-                        if (!Cam.connected) throw e
+                        if (!Cam.connected) break // keep what we have
                     }
                 }
                 put("clips.json", info.toString(1).toByteArray())
