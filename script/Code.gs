@@ -27,6 +27,8 @@ function doGet(e) {
   if (isOwner_() && !(e && e.parameter && e.parameter.connect)) {
     const page = e && e.parameter && e.parameter.page, review = page === 'review';
     const fresh = page === 'new' || PropertiesService.getScriptProperties().getProperty('NEW_LAYOUT') === 'yes';
+    if (page === 'sizes') return HtmlService.createHtmlOutputFromFile('Sizes').setTitle('Trip footage sizes')
+      .addMetaTag('viewport', 'width=device-width,initial-scale=1');
     if (page === 'preview') return HtmlService.createHtmlOutput(HtmlService.createHtmlOutputFromFile('New').getContent().replace('<body>', '<body data-preview>')).setTitle('Mazda 2 preview')
       .addMetaTag('viewport', 'width=device-width,initial-scale=1');
     return HtmlService.createHtmlOutputFromFile(review ? 'Review' : fresh ? 'New' : 'View').setTitle(review ? 'Clip review' : 'Mazda 2')
