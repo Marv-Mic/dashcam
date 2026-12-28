@@ -151,6 +151,7 @@ object Drive {
             "%.1f GB left in your Google account. Clips keep uploading until it's full; free up space at one.google.com.".format(free / 1073741824.0))
         if (out.contains("storageQuota")) { warn(c, "Google Drive is full", "Saved clips are staying on your phone until you free up space in your Google account."); throw IllegalStateException("Drive full") }
         if (o.optString("error") == "space") { warn(c, "Google Drive is nearly full", "Trip footage is waiting on your phone until there's 2 GB free in your Google account."); throw IllegalStateException("Under 2 GB free on Drive") }
+        if (o.optString("error") == "kept") { warn(c, "No room for new trip footage", "The trips you kept fill its share of Google Drive. On your PC page, raise the limit, or delete kept trips in Drive › Mazda 2 app › Trip footage › Kept."); throw IllegalStateException("Kept trips fill the limit") }
         return o.optString("url").ifEmpty { throw IllegalStateException("Drive script: ${o.optString("error", out.take(200))}") }
     }
 
