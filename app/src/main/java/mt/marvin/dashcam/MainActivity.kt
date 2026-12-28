@@ -531,10 +531,10 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
             if (cap.parking) tags.addView(tag(c, "Parking", R.color.chip_on, R.color.chip_on_fg))
             info.text = "${cap.size shr 20} MB"
             when (savedState(cap)) {
-                2 -> { action.text = if (Drive.on(c)) "✓ Saved" else "✓ In gallery"; action.setTextColor(getColor(R.color.muted)); action.background = null; action.setPadding(0, 0, 0, 0) }
+                2 -> { action.text = if (cap.files.values.any { SaveService.keeps(c, it) }) "✓ Kept" else if (Drive.on(c)) "✓ Saved" else "✓ In gallery"; action.setTextColor(getColor(R.color.muted)); action.background = null; action.setPadding(0, 0, 0, 0) }
                 1 -> { action.text = "Saving…"; action.setTextColor(getColor(R.color.muted)); action.background = null; action.setPadding(0, 0, 0, 0) }
                 else -> {
-                    action.text = "Save"
+                    action.text = if (cap.files.values.any { SaveService.keeps(c, it) }) "Keep" else "Save"
                     action.setTextColor(getColor(R.color.on_accent))
                     action.background = Ui.round(c, R.color.accent, 16)
                     action.setPadding(dp(14), dp(7), dp(14), dp(7))
@@ -586,9 +586,9 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
     override fun onFinished(failed: List<String>, deleted: Int) = runOnUiThread {
         progressCard.visibility = View.GONE
         Ui.toast(this, when {
-            failed.isNotEmpty() -> "${failed.size} clip(s) didn't save. Tap Save to try again."
+            failed.isNotEmpty() -> "${failed.size} clip(s) didn't save. Kept ones finish on your next drive, or tap to try again."
             deleted > 0 -> "Saved to the gallery and removed from the camera"
-            Drive.on(this) -> "Saved. They go to Google Drive next time you're on Wi-Fi."
+            Drive.on(this) -> "Saved to your gallery. Your PC gets them next time you're on Wi-Fi."
             else -> "Saved to the gallery (Dashcam album)"
         })
         if (deleted > 0) refresh() else adapter.notifyDataSetChanged()

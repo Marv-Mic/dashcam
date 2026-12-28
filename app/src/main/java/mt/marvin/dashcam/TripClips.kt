@@ -53,6 +53,28 @@ object TripClips {
     private fun origs(c: Context) = origDir(c).listFiles()?.sortedBy { it.name } ?: emptyList()
     /** The camera's own file of a clip in Drive, if the phone still has it. */
     fun original(c: Context, name: String) = (origs(c) + copied(c)).firstOrNull { it.name.equals(name, true) }
+    private fun byCamera(c: Context, camera: String) = (origs(c) + copied(c)).firstOrNull { KeepClips.cameraName(it.name).equals(camera, true) }
+    /** The same, by the camera's name for it. */
+    fun onPhone(c: Context, clip: Clip) = byCamera(c, clip.name)?.takeIf { it.length() == clip.size }
+
+    /** The names driving clips have, or will get, in Drive. */
+    fun names(c: Context, clips: List<Clip>, all: List<Clip>): Map<String, String> {
+        val known = plan(c).all
+        val rest = starts(all, listOf(0L..Long.MAX_VALUE), known.keys, System.currentTimeMillis() / 1000, ZoneId.systemDefault())
+        return clips.mapNotNull { x -> ((known[x.name] as? Long)?.let { kotlin.math.abs(it) } ?: rest[x.name])?.let { x.name to "trip_${it}_${x.name}" } }.toMap()
+    }
+
+    /** A clip kept in the app: its small copy goes to the PC page even if its trip wasn't chosen. */
+    fun adopt(c: Context, clip: Clip, name: String, uri: Uri) {
+        val start = name.split('_')[1].toLong()
+        if ((plan(c).all[clip.name] as? Long ?: 1) < 0) return // copied before
+        val f = File(dir(c), name)
+        try {
+            c.contentResolver.openInputStream(uri)!!.use { i -> File(f.path + ".tmp").outputStream().use { o -> i.copyTo(o, 1 shl 20) } }
+            if (File(f.path + ".tmp").renameTo(f)) plan(c).edit().putLong(clip.name, -start).apply()
+        } finally { File(f.path + ".tmp").delete() }
+        if (!CarSyncService.running) PcClips.schedule(c)
+    }
     /** Oldest originals go first: over 20 GB of them, or when the phone has little room left. */
     private fun trim(c: Context, room: Long) {
         val list = origs(c).toMutableList()

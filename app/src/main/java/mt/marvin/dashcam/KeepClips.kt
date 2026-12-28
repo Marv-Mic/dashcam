@@ -10,12 +10,14 @@ import android.content.Context
 import android.net.Network
 import android.provider.MediaStore
 import org.json.JSONObject
+import mt.marvin.dashcam.Drive.driveUrl
 import java.io.File
 import java.security.SecureRandom
 
 /**
  * "Keep" on the PC page: the camera's own files of a moment, saved to the phone's gallery.
  * The phone holds on to recent originals, so most are saved on the spot; the others are fetched first thing on the next drive.
+ * "Keep" on a driving clip in the app joins the same list, so the PC page shows it and holds on to its small copy.
  * The Drive address answers only with names of kept clips, and only to the key made on this phone.
  */
 object KeepClips {
@@ -34,9 +36,25 @@ object KeepClips {
     fun wanted(c: Context): List<String> = list(c).all.filterValues { it == "want" }.keys.sorted()
     fun gone(c: Context, name: String) { Log.add("Keep: $name is no longer on the camera"); list(c).edit().putString(name, "gone").apply(); soon(c) }
 
+    private fun mine(c: Context) = p(c).getStringSet("mine", emptySet())!!
+    private fun saved(c: Context, name: String) { list(c).edit().putString(name, "saved").apply(); Saved.add(c, cameraName(name)) }
+
+    /** Kept in the app: on the list before the copying starts, so a lost connection only delays it. */
+    fun request(c: Context, names: List<String>) {
+        val new = names.filter { !list(c).contains(it) }
+        if (new.isEmpty()) return
+        list(c).edit().apply { new.forEach { putString(it, "want") } }.apply()
+        p(c).edit().putStringSet("mine", mine(c) + new).putLong("drive", System.currentTimeMillis() / 1000).apply()
+        watch(c)
+    }
+
+    /** The app has just put this original in the gallery itself. */
+    fun done(c: Context, name: String) { Log.add("Keep: $name kept in the app"); saved(c, name); soon(c) }
+
     /** Puts an original in the gallery. */
     @Synchronized fun save(c: Context, f: File, name: String) {
         if (list(c).getString(name, "") == "saved") return
+        if (Saved.has(c, cameraName(name))) { saved(c, name); return }
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, cameraName(name))
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
@@ -53,7 +71,7 @@ object KeepClips {
             r.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
             ok = true
         } finally { if (!ok) r.delete(uri, null, null) }
-        list(c).edit().putString(name, "saved").apply()
+        saved(c, name)
         Log.add("Keep: $name saved to the gallery (${f.length() shr 20} MB)")
     }
 
@@ -88,14 +106,15 @@ object KeepClips {
     /** True when something was saved that the PC page doesn't know about yet. */
     @Synchronized private fun ask(c: Context, net: Network): Boolean {
         val told = list(c).all.filterValues { it != "want" }
-        val body = JSONObject().put("action", "keeps").put("key", key(c)).put("done", JSONObject(told)).toString()
+        val added = mine(c).toList()
+        val body = JSONObject().put("action", "keeps").put("key", key(c)).put("done", JSONObject(told)).put("add", org.json.JSONArray(added)).toString()
         val o = JSONObject(Drive.post(net, c.driveUrl, body))
         if (!o.optBoolean("ok")) {
             val e = o.optString("error")
             if (e != p(c).getString("error", "")) { p(c).edit().putString("error", e).apply(); Log.add("Keep: the Drive script said ${e.take(100)}") }
             return false
         }
-        p(c).edit().putLong("asked", System.currentTimeMillis() / 1000).remove("error").apply()
+        p(c).edit().putLong("asked", System.currentTimeMillis() / 1000).remove("error").putStringSet("mine", mine(c) - added.toSet()).apply()
         list(c).edit().apply { told.keys.forEach { remove(it) } }.apply()
         var saved = false
         val names = o.optJSONArray("keep") ?: return false
