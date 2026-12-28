@@ -34,12 +34,13 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * Parking clips for reviewing on the computer. At the car the newest front clips are copied to the app's own space
+ * Parking clips for reviewing on the computer. At the car the newest clips, front and rear, are copied to the app's own space
  * (not the gallery). Later, on Wi-Fi, each is shrunk to 720p (about 15 MB instead of 170 MB, sound untouched)
  * and handed to the Drive upload. Nothing is removed from the camera.
  */
 object PcClips {
-    const val BATCH = 30
+    /** Moments per tap; each is a front and a rear clip. */
+    const val BATCH = 20
     private const val JOB = 44
     private const val PIECE = 4L * 1024 * 1024
     private const val KEEP_FREE = 3L * 1024 * 1024 * 1024
@@ -59,8 +60,16 @@ object PcClips {
         progress = "Reading the clip list…"
         dir(c).listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() }
         val done = sent(c)
-        val todo = Cam.list().filter { it.lens == 'F' && it.parking && it.locked && !done.contains(it.name) }
-            .sortedByDescending { it.time }.take(BATCH)
+        val (front, rear) = Cam.list().filter { it.parking && it.locked && it.lens in "FR" }.partition { it.lens == 'F' }
+        // Front clips copied since the rear camera was added are stored as false, older ones as true: those stay front only.
+        val todo = front.sortedByDescending { it.time }.mapNotNull { f ->
+            val r = rear.firstOrNull { it.time == f.time }
+            when {
+                !done.contains(f.name) -> listOfNotNull(f, r?.takeIf { !done.contains(it.name) })
+                r != null && !done.getBoolean(f.name, true) && !done.contains(r.name) -> listOf(r)
+                else -> null
+            }
+        }.take(BATCH).flatten()
         if (todo.isEmpty()) return 0 to "No new parking clips on the camera"
         var n = 0
         for ((i, clip) in todo.withIndex()) {
@@ -81,7 +90,7 @@ object PcClips {
                 }
             }
             if (!part.renameTo(File(dir(c), clip.name))) { part.delete(); return n to "Couldn't store the clip" }
-            done.edit().putBoolean(clip.name, true).apply()
+            done.edit().putBoolean(clip.name, false).apply()
             n++
         }
         return n to null

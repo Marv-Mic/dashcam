@@ -71,7 +71,7 @@ class SettingsActivity : Activity() {
         // Clips for the computer
         col.addView(Ui.label(c, "REVIEW CLIPS ON YOUR PC"))
         val pc = card()
-        pc.addView(Ui.text(c, "Copies your ${PcClips.BATCH} newest locked parking clips from the camera. Once you're on Wi-Fi they're shrunk and sent to Drive › Mazda 2 app › Dashcam clips, ready to label on your PC. Tap again another time for the next ${PcClips.BATCH}. Nothing is deleted from the camera.", 14f, R.color.muted))
+        pc.addView(Ui.text(c, "Copies your ${PcClips.BATCH} newest locked parking moments from the camera, front and rear. Once you're on Wi-Fi they're shrunk and sent to Drive › Mazda 2 app › Dashcam clips, ready to label on your PC. Tap again another time for the next ${PcClips.BATCH}. Nothing is deleted from the camera.", 14f, R.color.muted))
         val pcState = Ui.text(c, "", 13f).apply { setPadding(0, dp(8), 0, 0) }
         pc.addView(pcState)
         val pcBtn = Ui.button(c, "", primary = true) {
