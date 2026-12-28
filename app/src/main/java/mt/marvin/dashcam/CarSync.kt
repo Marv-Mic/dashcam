@@ -258,6 +258,7 @@ class CarSyncService : Service(), Cam.Listener {
             var waited = 0
             while (Trips.syncing && waited < 20) { Thread.sleep(500); waited++ }
             if (running) return@Thread // the car reconnected meanwhile: leave the new sync alone
+            PcClips.stop = true
             if (!SaveService.running) Cam.release(applicationContext)
             Log.add("Auto-sync: done")
             awake?.let { if (it.isHeld) it.release() }

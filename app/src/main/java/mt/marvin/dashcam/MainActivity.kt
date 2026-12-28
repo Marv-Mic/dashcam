@@ -227,7 +227,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
     override fun onDestroy() {
         super.onDestroy()
         // Auto-sync keeps logging the drive after the app is closed.
-        if (isFinishing && !SaveService.running && !CarSyncService.running) Cam.release(applicationContext)
+        if (isFinishing && !SaveService.running && !CarSyncService.running && !PcClipsService.running) Cam.release(applicationContext)
     }
 
     // ---------------------------------------------------------------- connection

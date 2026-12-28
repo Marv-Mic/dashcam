@@ -54,6 +54,9 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.4.1")
     // Live view from the camera (RTSP).
     implementation("androidx.media3:media3-exoplayer-rtsp:1.4.1")
+    // Shrinks parking clips before they go to Drive.
+    implementation("androidx.media3:media3-transformer:1.4.1")
+    implementation("androidx.media3:media3-effect:1.4.1")
     // Google map for Trips (only used when a Maps key was built in).
     implementation("com.google.android.gms:play-services-maps:19.0.0")
 }

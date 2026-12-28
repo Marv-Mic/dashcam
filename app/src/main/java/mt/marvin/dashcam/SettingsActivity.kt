@@ -68,6 +68,39 @@ class SettingsActivity : Activity() {
         t.addView(testOut)
         col.addView(t)
 
+        // Clips for the computer
+        col.addView(Ui.label(c, "REVIEW CLIPS ON YOUR PC"))
+        val pc = card()
+        pc.addView(Ui.text(c, "Copies your ${PcClips.BATCH} newest locked parking clips from the camera. Once you're on Wi-Fi they're shrunk and sent to Drive › Mazda 2 app › Dashcam clips, ready to label on your PC. Tap again another time for the next ${PcClips.BATCH}. Nothing is deleted from the camera.", 14f, R.color.muted))
+        val pcState = Ui.text(c, "", 13f).apply { setPadding(0, dp(8), 0, 0) }
+        pc.addView(pcState)
+        val pcBtn = Ui.button(c, "", primary = true) {
+            when {
+                PcClipsService.running -> PcClips.stop = true
+                !Drive.on(c) -> Ui.toast(c, "Connect Google Drive first, further down this page")
+                !Cam.connected -> Ui.toast(c, "Connect to the dashcam first")
+                else -> startForegroundService(android.content.Intent(c, PcClipsService::class.java))
+            }
+        }
+        pc.addView(pcBtn, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+        col.addView(pc)
+        val tick = object : Runnable {
+            override fun run() {
+                if (isDestroyed) return
+                val copied = PcClips.copied(c).size; val waiting = Drive.waiting(c)
+                pcState.text = when {
+                    PcClipsService.running -> PcClips.progress
+                    copied > 0 -> "$copied copied, waiting for Wi-Fi to shrink and upload"
+                    waiting > 0 -> "$waiting waiting to upload"
+                    else -> ""
+                }
+                pcState.visibility = if (pcState.text.isEmpty()) View.GONE else View.VISIBLE
+                pcBtn.text = if (PcClipsService.running) "Stop copying" else "Copy parking clips"
+                pcBtn.postDelayed(this, 1500)
+            }
+        }
+        tick.run()
+
         // Parking sounds
         col.addView(Ui.label(c, "TEACH IT REAL BUMPS"))
         val sc = card()
