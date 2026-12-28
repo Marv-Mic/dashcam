@@ -265,6 +265,36 @@ function bandsOf(s) {
   return out;
 }
 
+/** How much to turn this clip up. Parked clips are recorded so quietly that they'd seem silent. */
+function gainFor(s) {
+  // Same low rumble left out as when playing, so it doesn't decide the volume.
+  let low = 0, sum = 0, n = 0; const parts = [], k = 1 - Math.exp(-2 * Math.PI * RUMBLE / 16000);
+  for (let i = 0; i < s.length; i++) { low += k * (s[i] - low); const v = s[i] - low; sum += v * v; if (++n === HOP) { parts.push(Math.sqrt(sum / n)); sum = n = 0; } }
+  if (!parts.length) return 1;
+  parts.sort((a, b) => a - b);
+  const loud = parts[Math.floor(parts.length * .995)], usual = parts[parts.length >> 1];
+  // Loud moments come out clear, the hiss in between stays soft.
+  return Math.max(1, Math.min(3000, .25 / (loud + 1e-9), .06 / (usual + 1e-9)));
+}
+
+const RUMBLE = 60;
+let ctx = null, booster = null;
+/** The video's sound goes through a booster and a limiter. Browsers allow that only after a click or key press. */
+function boost() {
+  if (!ctx) {
+    ctx = new AudioContext();
+    const src = ctx.createMediaElementSource($('video')), cut = ctx.createBiquadFilter(), cap = ctx.createDynamicsCompressor();
+    booster = ctx.createGain();
+    cut.type = 'highpass'; cut.frequency.value = RUMBLE;
+    cap.threshold.value = -12; cap.knee.value = 6; cap.ratio.value = 20; cap.attack.value = .002; cap.release.value = .15;
+    src.connect(cut).connect(booster).connect(cap).connect(ctx.destination);
+  }
+  if (ctx.state !== 'running') ctx.resume();
+  setGain();
+}
+function setGain() { if (booster) booster.gain.value = cur?.gain || 1; }
+for (const e of ['pointerdown', 'keydown']) addEventListener(e, boost, true);
+
 const working = new Map();
 /** Sound and movement of one clip, worked out once. */
 function learn(c) {
@@ -273,7 +303,8 @@ function learn(c) {
       const f = await (c.front || c.rear).file(), b = await moovOf(f);
       const r = await recordsOf(f, b);
       c.moved = r.moved; c.records = r.records;
-      c.bands = bandsOf(await soundOf(f, b));
+      const sound = await soundOf(f, b);
+      c.bands = bandsOf(sound); c.gain = gainFor(sound);
       // Loudest moment: the biggest jump over that band's usual level.
       const steps = c.bands.length / 4, usual = [0, 1, 2, 3].map(k => c.bands.filter((_, i) => i % 4 === k).sort()[steps >> 1]);
       c.peak = 0; let best = -1;
@@ -338,9 +369,11 @@ async function select(c) {
   if (turn !== wanted) return;
   $('novideo').hidden = true;
   if (url) URL.revokeObjectURL(url);
+  setGain();
   v.src = url = URL.createObjectURL(f);
   await learn(c);
   if (turn !== wanted) return;
+  setGain();
   details();
   loudest();
   // Get the next one ready while you watch this one.
@@ -358,7 +391,7 @@ $('video').onerror = () => { if (!$('video').src) return; $('novideo').hidden = 
 function details() {
   const c = cur; if (!c) return;
   const move = c.moved == null ? '' : c.moved > 30 ? ' · the car was moving' : ' · the car stood still';
-  $('about').textContent = `${dayOf(c.time)}, ${hm(c.time)}${move}` + (c.problem ? ` · ${c.problem}` : c.bands ? '' : ' · listening…');
+  $('about').textContent = `${dayOf(c.time)}, ${hm(c.time)}${move}` + (c.problem ? ` · ${c.problem}` : c.bands ? (c.gain > 2 ? ` · recorded very quietly, played ${Math.round(c.gain)}× louder` : '') : ' · listening…');
   const w = $('wave'), r = devicePixelRatio || 1, W = w.width = w.clientWidth * r, H = w.height = w.clientHeight * r, g = w.getContext('2d');
   if (!c.bands) return;
   const steps = c.bands.length / 4, cols = Math.floor(W / (3 * r)), v = $('video'), style = getComputedStyle(document.documentElement);
