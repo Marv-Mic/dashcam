@@ -104,7 +104,7 @@ class SettingsActivity : Activity() {
         // Trip footage
         col.addView(Ui.label(c, "TRIP FOOTAGE ON YOUR PC"))
         val tf = card()
-        tf.addView(Ui.text(c, "Copies a trip's front and rear clips while you drive, then shrinks and uploads them on Wi-Fi. On your PC, pick the trip and press Watch. What isn't copied when you park is picked up on your next drives. Trips leave Drive after 14 days, or sooner if footage passes the limit set on the PC page (7.5 GB), unless you keep them. If the camera ever misses a clip, copying switches itself off.", 14f, R.color.muted))
+        tf.addView(Ui.text(c, "Copies a trip's front and rear clips while you drive, shrinks them once you park, and uploads them on Wi-Fi. On your PC, pick the trip and press Watch. Copying goes on after parking while the camera is in reach; the rest is picked up on your next drives. Trips leave Drive after 14 days, or sooner if footage passes the limit set on the PC page (7.5 GB), unless you keep them. If the camera ever misses a clip, copying switches itself off.", 14f, R.color.muted))
         val tr2 = Ui.row(c)
         val chips = listOf("Off" to TripClips.OFF, "Next trip" to TripClips.NEXT, "Every trip" to TripClips.EVERY).map { (name, m) ->
             Ui.chip(c, name) {}.also { it.tag = m; tr2.addView(it, Ui.lp(0, WRAP_CONTENT, 1f, if (m == TripClips.EVERY) 0 else dp(8))) }
@@ -127,7 +127,7 @@ class SettingsActivity : Activity() {
                     if (m != TripClips.OFF && CarSync.car(c) == null) "Needs auto-sync with your car's Bluetooth." else null,
                     if (TripClips.running) "Copying from the camera now." else null,
                     if (left > 0) "$left clips still to copy on your next drives." else null,
-                    if (here > 0) "$here copied, waiting for Wi-Fi to shrink and upload." else null,
+                    if (here > 0) "$here copied, shrinking once you're parked." else null,
                 ).joinToString("\n")
                 tfState.visibility = if (tfState.text.isEmpty()) View.GONE else View.VISIBLE
                 tfState.postDelayed(this, 1500)
