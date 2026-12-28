@@ -11,7 +11,8 @@ import java.time.ZoneId
 object Keep {
     /** Low impact sensitivity, a short delay before parking mode, and no impact alert after parking. */
     val PARKING = listOf(8204 to 1, 8233 to 1, 9349 to 0)
-    private val KEPT = PARKING.map { it.first }.toSet()
+    /** Also the parking mode (8205), but only once it's been picked in the app: the preset doesn't touch it. */
+    private val KEPT = PARKING.map { it.first }.toSet() + 8205
 
     private fun p(c: Context) = c.getSharedPreferences("keep", Context.MODE_PRIVATE)
 
