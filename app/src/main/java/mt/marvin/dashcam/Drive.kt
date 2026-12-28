@@ -61,6 +61,8 @@ object Drive {
         store(c, list.sortedBy { it.name })
     }
 
+    /** Free space in the Google account at the last upload, -1 when not known. */
+    fun lastFree(c: Context) = p(c).getLong("free", -1)
     fun waiting(c: Context) = items(c).size
 
     /** Runs when Android sees unmetered internet. Persisted, so it survives a reboot. */
@@ -148,6 +150,7 @@ object Drive {
         val out = post(net, c.driveUrl, body)
         val o = JSONObject(out)
         val free = o.optLong("free", -1)
+        p(c).edit().putLong("free", free).apply()
         TripClips.setLevel(c, o.optString("level"))
         if (free in 0 until 1_073_741_824L) warn(c, "Google Drive is nearly full",
             "%.1f GB left in your Google account. Clips keep uploading until it's full; free up space at one.google.com.".format(free / 1073741824.0))

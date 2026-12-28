@@ -104,7 +104,7 @@ class SettingsActivity : Activity() {
         // Trip footage
         col.addView(Ui.label(c, "TRIP FOOTAGE ON YOUR PC"))
         val tf = card()
-        tf.addView(Ui.text(c, "Copies a trip's front and rear clips while you drive, shrinks them once you park, and uploads them on Wi-Fi. On your PC, pick the trip and press Watch. Copying goes on after parking while the camera is in reach; the rest is picked up on your next drives. Keep there also saves the original to your gallery: at once if the phone still has it, otherwise first thing on your next drive. Trips leave Drive after 14 days, or sooner if footage passes the limit set on the PC page (7.5 GB), unless you keep them. If the camera ever misses a clip, copying switches itself off.", 14f, R.color.muted))
+        tf.addView(Ui.text(c, "Copies a trip's front and rear clips while you drive, shrinks them once you park, and uploads them on Wi-Fi. On your PC, pick the trip and press Watch. Copying goes on after parking while the camera is in reach; the rest is picked up on your next drives, along with earlier drives still on the card. Keep there also saves the original to your gallery: at once if the phone still has it, otherwise first thing on your next drive. Trips leave Drive after 14 days, or sooner if footage passes the limit set on the PC page (7.5 GB), unless you keep them. If the camera ever misses a clip, copying switches itself off.", 14f, R.color.muted))
         val tr2 = Ui.row(c)
         val chips = listOf("Off" to TripClips.OFF, "Next trip" to TripClips.NEXT, "Every trip" to TripClips.EVERY).map { (name, m) ->
             Ui.chip(c, name) {}.also { it.tag = m; tr2.addView(it, Ui.lp(0, WRAP_CONTENT, 1f, if (m == TripClips.EVERY) 0 else dp(8))) }
