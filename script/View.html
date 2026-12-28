@@ -33,7 +33,7 @@
   @media (max-width:800px) { body { padding:16px; } .main,.low { grid-template-columns:1fr; height:auto; } #map { height:340px; order:-1; } .list { max-height:360px; } }
 </style></head>
 <body>
-<header><h1>Mazda 2</h1><span class="m" id="when">Loading your backup…</span></header>
+<header><h1>Mazda 2</h1><span class="m" id="when">Loading your backup…</span><span style="flex:1"></span><button class="card" style="padding:8px 16px" id="review">Review clips</button></header>
 <div id="page" hidden>
   <div class="stats" id="stats"></div>
   <div class="main">
@@ -156,6 +156,7 @@ function drawArrows() {
   }
 }
 
+$('review').onclick = () => google.script.run.withSuccessHandler(u => open(u + '?page=review', '_top')).pageUrl();
 google.script.run.withSuccessHandler(start).withFailureHandler(e => { $('when').textContent = 'Could not load: ' + e.message; }).loadBackup();
 </script>
 </body></html>

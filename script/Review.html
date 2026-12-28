@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mazda 2 clip review</title>
+<!-- Served by Code.gs to the owner only. Clips come straight from the owner's Drive to this browser. -->
+<style>
+  :root { --bg:#fdfbff; --fg:#1b1b1f; --card:#eeecf4; --line:#d5d3dc; --muted:#5e5e66; --accent:#3d5f90; --on:#fff; --chip:#d6e3ff; --chipfg:#001b3d; --red:#b3261e; color-scheme:light; }
+  @media (prefers-color-scheme:dark) { :root { --bg:#131316; --fg:#e5e1e6; --card:#212126; --line:#3a3a42; --muted:#a5a3ab; --accent:#a9c7ff; --on:#0b2a52; --chip:#264777; --chipfg:#d6e3ff; --red:#f2b8b5; color-scheme:dark; } }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; height:100vh; display:flex; flex-direction:column; background:var(--bg); color:var(--fg); font:15px/1.4 system-ui,sans-serif; }
+  h1 { font-size:24px; font-weight:600; margin:0; }
+  button { font:inherit; color:inherit; border:0; border-radius:20px; padding:9px 16px; background:var(--card); cursor:pointer; }
+  button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  button:disabled { opacity:.5; cursor:default; }
+  .primary { background:var(--accent); color:var(--on); }
+  .m { color:var(--muted); font-size:13px; }
+  header { display:flex; align-items:center; gap:10px; padding:14px 20px; flex-wrap:wrap; }
+  header .m { flex:1; }
+  #welcome { max-width:560px; margin:8vh auto; padding:0 20px; }
+  #welcome h1 { font-size:30px; margin-bottom:10px; }
+  main { flex:1; min-height:0; display:grid; grid-template-columns:310px 1fr; gap:14px; padding:0 20px 16px; }
+  aside { display:flex; flex-direction:column; min-height:0; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+  .chips button { padding:6px 12px; font-size:14px; }
+  .on { background:var(--chip); color:var(--chipfg); }
+  #list { overflow:auto; flex:1; min-height:0; }
+  .day { display:flex; align-items:center; justify-content:space-between; padding:12px 4px 6px; font-weight:600; font-size:14px; }
+  .day button { font-size:12px; padding:4px 10px; font-weight:400; }
+  .clip { display:flex; justify-content:space-between; gap:8px; width:100%; text-align:left; border-radius:14px; padding:9px 14px; margin-bottom:5px; }
+  .clip span:last-child { font-size:13px; opacity:.8; }
+  .bump { color:var(--red); font-weight:600; }
+  section { display:flex; flex-direction:column; min-height:0; min-width:0; }
+  #stage { position:relative; flex:1; min-height:200px; background:#000; border-radius:18px; overflow:hidden; }
+  video { width:100%; height:100%; display:block; }
+  #novideo { position:absolute; inset:auto 0 0 0; padding:14px 18px; color:#fff; background:rgba(0,0,0,.7); }
+  #wave { width:100%; height:72px; margin-top:10px; border-radius:14px; background:var(--card); cursor:pointer; display:block; flex:none; }
+  .bar { display:flex; align-items:center; gap:8px; margin-top:10px; flex-wrap:wrap; }
+  .bar .m { flex:1; }
+  .labels { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-top:10px; }
+  .labels button { padding:13px 8px; border-radius:18px; }
+  .labels kbd { font:12px system-ui; opacity:.65; display:block; }
+  .labels .on { background:var(--accent); color:var(--on); }
+</style></head>
+<body>
+<div id="welcome">
+  <h1>Clip review</h1>
+  <p id="problem">Looking for parking clips in your Drive…</p>
+</div>
+<header hidden><h1>Clip review</h1><span class="m" id="status"></span><button id="export" class="primary">Save labels</button><button id="trips">Trips</button></header>
+<main hidden>
+  <aside><div class="chips" id="filters"></div><div id="list"></div></aside>
+  <section>
+    <div id="stage"><video id="video" controls playsinline></video><div id="novideo" hidden></div></div>
+    <canvas id="wave" title="How loud it was. Click to jump there."></canvas>
+    <div class="bar"><span class="m" id="about"></span><button id="lens">Rear camera (R)</button><button id="loud">Loudest moment (L)</button></div>
+    <div class="labels" id="labels"></div>
+  </section>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const LABELS = [['nothing', 'Nothing', 'passer-by, wind, traffic'], ['door', 'Door or boot', 'mine or my passengers'], ['bump', 'Bump or hit', 'someone touched the car'], ['unsure', 'Not sure', '']];
+const NAME = Object.fromEntries(LABELS.map(l => [l[0], l[1]]));
+
+// ---------------------------------------------------------------- what's been labelled (kept in this browser)
+const store = { get labels() { try { return JSON.parse(localStorage.getItem('labels') || '{}'); } catch { return {}; } } };
+let labels = store.labels;
+let saving = 0;
+function keep() {
+  localStorage.setItem('labels', JSON.stringify(labels));
+  clearTimeout(saving);
+  saving = setTimeout(() => script('saveLabels', JSON.stringify(labels)).catch(() => {}), 3000);
+}
+
+// ---------------------------------------------------------------- the clips in Drive
+const RE = /^(\d{4})_?(\d\d)(\d\d)_?(\d\d)(\d\d)(\d\d)_(\d*)([A-Za-z]*)\.MP4$/i;
+let clips = [], cur = null, filter = 'todo', rear = false, pageUrl = '';
+const script = (name, ...args) => new Promise((ok, no) => google.script.run.withSuccessHandler(ok).withFailureHandler(no)[name](...args));
+
+let token = null, tokenAt = 0;
+async function access() {
+  if (!token || Date.now() - tokenAt > 20 * 60000) { token = await script('driveToken'); tokenAt = Date.now(); }
+  return token;
+}
+
+/** The last few clips stay in memory, so going back and forth doesn't download again. */
+const held = new Map();
+function download(f) {
+  if (!held.has(f.id)) {
+    f.got = 0;
+    held.set(f.id, (async () => {
+      const r = await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`, { headers:{ Authorization:'Bearer ' + await access() } });
+      if (!r.ok) throw new Error('Drive said ' + r.status);
+      const parts = [], read = r.body.getReader();
+      for (let x; !(x = await read.read()).done;) { parts.push(x.value); f.got += x.value.length; if (cur && (cur.front === f || cur.rear === f)) progress(f); }
+      return new Blob(parts, { type:'video/mp4' });
+    })().catch(e => { held.delete(f.id); throw e; }));
+    for (const id of held.keys()) { if (held.size <= 6) break; if (id !== f.id && cur?.front?.id !== id && cur?.rear?.id !== id) held.delete(id); }
+  }
+  return held.get(f.id);
+}
+function progress(f) { $('novideo').hidden = false; $('novideo').textContent = `Loading from your Drive… ${Math.round(f.got / f.size * 100)}%`; }
+
+(async () => {
+  try {
+    const o = JSON.parse(await script('reviewData'));
+    pageUrl = o.url;
+    // Labels are kept in Drive too; what's in this browser wins where both have one.
+    labels = { ...o.labels, ...labels };
+    show(o.files.filter(f => RE.test(f.name)).map(f => { const x = { id:f.id, name:f.name, size:Number(f.size), path:'/' + f.name }; x.file = () => download(x); return x; }));
+  } catch (e) { $('problem').textContent = 'Could not load: ' + e.message; }
+})();
+$('trips').onclick = () => open(pageUrl, '_top');
+
+/** Pairs front and rear, and keeps the ones the camera locked while parked. */
+function show(found) {
+  const byKey = new Map();
+  for (const f of found) {
+    const g = f.name.match(RE), letters = g[8].toUpperCase(), lens = letters.slice(-1) || 'F', p = f.path.toUpperCase();
+    // Front and rear of one moment carry the same time but different running numbers.
+    const key = g.slice(1, 7).join('');
+    const c = byKey.get(key) || { key, time:new Date(+g[1], g[2] - 1, +g[3], +g[4], +g[5], +g[6]), locked:false, parking:false };
+    c.locked ||= p.includes('/RO/') || letters.slice(0, -1).includes('E');
+    c.parking ||= p.includes('/PARKING/') || letters.slice(0, -1).includes('P');
+    c[lens === 'R' ? 'rear' : 'front'] ||= f;
+    byKey.set(key, c);
+  }
+  clips = [...byKey.values()].filter(c => c.parking).sort((a, b) => b.time - a.time);
+  if (!clips.length) { $('problem').textContent = 'No parking clips in your Drive yet. In the app, save some parking clips; they upload once your phone is on Wi-Fi. Then reload this page.'; return; }
+  $('welcome').hidden = true;
+  document.querySelector('header').hidden = document.querySelector('main').hidden = false;
+  select(clips.find(c => !labels[c.key]) || clips[0]);
+}
+
+// ---------------------------------------------------------------- reading sound and position out of a clip
+const tag = (b, o) => String.fromCharCode(b.getUint8(o), b.getUint8(o + 1), b.getUint8(o + 2), b.getUint8(o + 3));
+const view = async (f, from, to) => new DataView(await f.slice(from, to).arrayBuffer());
+
+async function moovOf(f) {
+  for (let at = 0; at + 8 <= f.size;) {
+    const h = await view(f, at, at + 16);
+    let size = h.getUint32(0);
+    if (size === 1) size = Number(h.getBigUint64(8));
+    if (size < 8) break;
+    if (tag(h, 4) === 'moov') return view(f, at, at + size);
+    at += size;
+  }
+  throw new Error('This clip has no index');
+}
+
+function boxes(b, from, to) {
+  const out = [];
+  while (from + 8 <= to) { const size = b.getUint32(from); if (size < 8 || from + size > to) break; out.push({ type:tag(b, from + 4), from:from + 8, to:from + size }); from += size; }
+  return out;
+}
+const child = (b, x, ...types) => types.reduce((y, t) => y && boxes(b, y.from, y.to).find(z => z.type === t), x);
+
+/** The sound as 16 kHz mono samples. */
+async function soundOf(f, b) {
+  const trak = boxes(b, 8, b.byteLength).filter(x => x.type === 'trak').find(x => { const h = child(b, x, 'mdia', 'hdlr'); return h && tag(b, h.from + 8) === 'soun'; });
+  if (!trak) throw new Error('This clip has no sound');
+  const stbl = child(b, trak, 'mdia', 'minf', 'stbl'), stsd = child(b, stbl, 'stsd'), stsz = child(b, stbl, 'stsz'), stsc = child(b, stbl, 'stsc');
+  const wide = child(b, stbl, 'co64'), co = wide || child(b, stbl, 'stco');
+  const fixed = b.getUint32(stsz.from + 4), n = b.getUint32(stsz.from + 8), size = i => fixed || b.getUint32(stsz.from + 12 + i * 4);
+  const parts = []; let frame = 0, run = 0; const runs = b.getUint32(stsc.from + 4);
+  for (let i = 0; i < b.getUint32(co.from + 4); i++) {
+    while (run + 1 < runs && i + 1 >= b.getUint32(stsc.from + 8 + (run + 1) * 12)) run++;
+    let len = 0;
+    for (let k = b.getUint32(stsc.from + 12 + run * 12); k > 0 && frame < n; k--) len += size(frame++);
+    const pos = wide ? Number(b.getBigUint64(co.from + 8 + i * 8)) : b.getUint32(co.from + 8 + i * 4);
+    parts.push(f.slice(pos, pos + len));
+  }
+  const raw = new Uint8Array(await new Blob(parts).arrayBuffer());
+  const entry = stsd.from + 8, codec = tag(b, entry + 4), channels = b.getUint16(entry + 24), rate = b.getUint32(entry + 32) >>> 16;
+  let audio;
+  if (codec === 'mp4a') audio = await decode(adts(raw, n, size, aacConfig(b, entry + 36, entry + b.getUint32(entry))));
+  else if (codec === 'sowt' || codec === 'ipcm') {
+    const s = new Int16Array(raw.buffer, 0, raw.length >> 1);
+    audio = new AudioBuffer({ length:Math.max(1, Math.floor(s.length / channels)), sampleRate:rate, numberOfChannels:1 });
+    const d = audio.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = s[i * channels] / 32768;
+  } else throw new Error('Unknown sound format ' + codec);
+  const off = new OfflineAudioContext(1, Math.ceil(audio.duration * 16000), 16000), src = off.createBufferSource();
+  src.buffer = audio; src.connect(off.destination); src.start();
+  return (await off.startRendering()).getChannelData(0);
+}
+const decode = bytes => new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes.buffer);
+
+/** Type, rate and channels out of the "esds" box. */
+function aacConfig(b, from, to) {
+  const esds = boxes(b, from, to).find(x => x.type === 'esds');
+  if (!esds) throw new Error('Unknown sound format');
+  let p = esds.from + 4;
+  while (p < esds.to) {
+    const id = b.getUint8(p++); let len = 0, x;
+    do { x = b.getUint8(p++); len = len << 7 | x & 127; } while (x & 128);
+    if (id === 3) p += 3; else if (id === 4) p += 13;
+    else if (id === 5) { const v = b.getUint16(p); return { type:v >> 11, rate:v >> 7 & 15, channels:v >> 3 & 15 }; }
+    else p += len;
+  }
+  throw new Error('Unknown sound format');
+}
+
+/** Puts the small header in front of each audio frame that a stand-alone AAC stream needs. */
+function adts(raw, n, size, c) {
+  const out = new Uint8Array(raw.length + n * 7); let r = 0, w = 0;
+  for (let i = 0; i < n; i++) {
+    const s = size(i), l = s + 7;
+    out.set([0xFF, 0xF1, (c.type - 1) << 6 | c.rate << 2 | c.channels >> 2, (c.channels & 3) << 6 | l >> 11, l >> 3 & 255, (l & 7) << 5 | 31, 0xFC], w);
+    out.set(raw.subarray(r, r + s), w + 7); r += s; w += l;
+  }
+  return out;
+}
+
+/** The camera's once-a-second records (position and perhaps more), and how far the car moved. */
+async function recordsOf(f, b) {
+  const g = boxes(b, 8, b.byteLength).find(x => x.type === 'gps ');
+  if (!g) return { moved:null, records:[] };
+  const records = [], points = [];
+  for (let p = g.from + 8; p + 8 <= g.to && records.length < 70; p += 8) {
+    const pos = b.getUint32(p), len = b.getUint32(p + 4);
+    if (!pos || !len) continue;
+    const d = await view(f, pos, pos + Math.min(len, 1024));
+    for (let at = 36; at + 20 <= d.byteLength; at++) {
+      const [a, ns, ew] = [0, 1, 2].map(i => String.fromCharCode(d.getUint8(at + i)));
+      if (a !== 'A' || !'NS'.includes(ns) || !'EW'.includes(ew)) continue;
+      const deg = v => { const m = v % 100; return (v - m) / 100 + m / 60; };
+      points.push([deg(d.getFloat32(at + 4, true)), deg(d.getFloat32(at + 8, true))]);
+      d.setFloat32(at + 4, 0); d.setFloat32(at + 8, 0); // the place itself isn't needed, so it isn't kept
+      break;
+    }
+    records.push(new Uint8Array(d.buffer));
+  }
+  let moved = points.length ? 0 : null;
+  for (const p of points) moved = Math.max(moved, Math.hypot((p[0] - points[0][0]) * 111000, (p[1] - points[0][1]) * 111000 * Math.cos(p[0] * Math.PI / 180)));
+  return { moved, records };
+}
+
+// ---------------------------------------------------------------- how loud, and what kind of loud
+const HOP = 320, N = 512, EDGES = [30, 150, 600, 2400, 8000]; // 20 ms steps at 16 kHz; band edges in Hz
+const HANN = Float32Array.from({ length:N }, (_, i) => .5 - .5 * Math.cos(2 * Math.PI * i / N));
+
+function fft(re, im) {
+  for (let i = 1, j = 0; i < N; i++) { let bit = N >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+  for (let len = 2; len <= N; len <<= 1) {
+    const a = -2 * Math.PI / len;
+    for (let k = 0; k < len / 2; k++) { const c = Math.cos(a * k), s = Math.sin(a * k);
+      for (let i = k; i < N; i += len) { const j = i + len / 2, x = re[j] * c - im[j] * s, y = re[j] * s + im[j] * c; re[j] = re[i] - x; im[j] = im[i] - y; re[i] += x; im[i] += y; } }
+  }
+}
+
+/** Loudness of four pitch bands every 20 ms: a byte each, half a decibel per step above -110 dB. */
+function bandsOf(s) {
+  const steps = Math.max(1, Math.floor((s.length - N) / HOP) + 1), out = new Uint8Array(steps * 4), re = new Float32Array(N), im = new Float32Array(N);
+  for (let t = 0; t < steps; t++) {
+    for (let i = 0; i < N; i++) { re[i] = (s[t * HOP + i] || 0) * HANN[i]; im[i] = 0; }
+    fft(re, im);
+    for (let k = 0; k < 4; k++) {
+      let e = 0;
+      for (let i = Math.max(1, Math.round(EDGES[k] * N / 16000)); i < Math.round(EDGES[k + 1] * N / 16000); i++) e += re[i] * re[i] + im[i] * im[i];
+      out[t * 4 + k] = Math.max(0, Math.min(255, Math.round((10 * Math.log10(e / (N * N) + 1e-12) + 110) * 2)));
+    }
+  }
+  return out;
+}
+
+const working = new Map();
+/** Sound and movement of one clip, worked out once. */
+function learn(c) {
+  if (!working.has(c.key)) working.set(c.key, (async () => {
+    try {
+      const f = await (c.front || c.rear).file(), b = await moovOf(f);
+      const r = await recordsOf(f, b);
+      c.moved = r.moved; c.records = r.records;
+      c.bands = bandsOf(await soundOf(f, b));
+      // Loudest moment: the biggest jump over that band's usual level.
+      const steps = c.bands.length / 4, usual = [0, 1, 2, 3].map(k => c.bands.filter((_, i) => i % 4 === k).sort()[steps >> 1]);
+      c.peak = 0; let best = -1;
+      for (let t = 0; t < steps; t++) { let v = 0; for (let k = 0; k < 4; k++) v += Math.max(0, c.bands[t * 4 + k] - usual[k]); if (v > best) { best = v; c.peak = t * HOP / 16000; } }
+    } catch (e) { c.problem = e.message; working.delete(c.key); }
+  })());
+  return working.get(c.key);
+}
+
+// ---------------------------------------------------------------- the screen
+const hm = d => d.toLocaleTimeString('en-GB', { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+const dayOf = d => d.toLocaleDateString('en-GB', { weekday:'long', day:'numeric', month:'long' });
+const passes = c => filter === 'all' || (filter === 'todo' ? !labels[c.key] : labels[c.key] === filter);
+
+function status() {
+  const done = clips.filter(c => labels[c.key]).length;
+  $('status').textContent = `${done} of ${clips.length} labelled`;
+  $('export').disabled = !done;
+}
+
+function list() {
+  const count = f => clips.filter(c => f === 'all' || (f === 'todo' ? !labels[c.key] : labels[c.key] === f)).length;
+  $('filters').replaceChildren(...[['todo', 'To do'], ['all', 'All'], ...LABELS].filter(f => f[0] === 'todo' || f[0] === 'all' || count(f[0])).map(([id, name]) => {
+    const b = el('button', filter === id ? 'on' : '', `${name} ${count(id)}`); b.onclick = () => { filter = id; list(); }; return b; }));
+  const at = $('list').scrollTop, out = []; let day = '';
+  for (const c of clips) {
+    if (!passes(c) && c !== cur) continue;
+    const d = dayOf(c.time);
+    if (d !== day) {
+      day = d;
+      const h = el('div', 'day', d), left = clips.filter(x => dayOf(x.time) === d && !labels[x.key]);
+      if (left.length > 1) { const b = el('button', '', `Rest are nothing (${left.length})`); b.title = 'Label every unlabelled clip of this day as Nothing'; b.onclick = () => { undo = left.map(x => [x.key, undefined]); left.forEach(x => labels[x.key] = 'nothing'); keep(); refresh(); undoable(`${left.length} clips labelled Nothing.`); }; h.append(b); }
+      out.push(h);
+    }
+    const b = el('button', 'clip' + (c === cur ? ' on' : '')), l = labels[c.key];
+    b.append(el('span', '', hm(c.time)), el('span', l === 'bump' ? 'bump' : '', l ? NAME[l] : ''));
+    b.onclick = () => select(c); out.push(b);
+  }
+  if (!out.length) out.push(el('p', 'm', filter === 'todo' ? 'All labelled. Press Save labels.' : 'None.'));
+  $('list').replaceChildren(...out); $('list').scrollTop = at;
+}
+
+let undo = null;
+function undoable(text) { const b = el('button', '', 'Undo'); b.onclick = () => { undoLast(); }; $('status').replaceChildren(text + ' ', b); }
+function undoLast() { if (!undo) return; for (const [k, v] of undo) { if (v) labels[k] = v; else delete labels[k]; } undo = null; keep(); refresh(); }
+function refresh() { status(); list(); buttons(); }
+
+function buttons() {
+  $('labels').replaceChildren(...LABELS.map(([id, name, hint], i) => { const b = el('button', cur && labels[cur.key] === id ? 'on' : '', name); b.title = hint; b.append(el('kbd', '', 'key ' + (i + 1))); b.onclick = () => label(id); return b; }));
+}
+
+let url = null, wanted = 0;
+async function select(c) {
+  cur = c; refresh();
+  document.querySelector('.clip.on')?.scrollIntoView({ block:'nearest' });
+  const turn = ++wanted, v = $('video'), part = rear && c.rear ? c.rear : c.front || c.rear;
+  $('lens').hidden = !(c.front && c.rear);
+  $('lens').textContent = part === c.rear ? 'Front camera (R)' : 'Rear camera (R)';
+  $('novideo').hidden = true; details();
+  let f;
+  try { f = await part.file(); } catch (e) { if (turn === wanted) { $('novideo').hidden = false; $('novideo').textContent = "Couldn't load this clip: " + e.message; } return; }
+  if (turn !== wanted) return;
+  $('novideo').hidden = true;
+  if (url) URL.revokeObjectURL(url);
+  v.src = url = URL.createObjectURL(f);
+  await learn(c);
+  if (turn !== wanted) return;
+  details();
+  loudest();
+  // Get the next one ready while you watch this one.
+  const next = clips.slice(clips.indexOf(c) + 1).find(passes);
+  if (next) learn(next);
+}
+
+/** Starts playing just before the loudest moment. */
+function loudest() {
+  const v = $('video'), go = () => { v.currentTime = Math.max(0, (cur.peak || 0) - 2); v.play().catch(() => {}); };
+  if (v.readyState) go(); else v.onloadedmetadata = () => { v.onloadedmetadata = null; go(); };
+}
+$('video').onerror = () => { if (!$('video').src) return; $('novideo').hidden = false; $('novideo').textContent = "This browser can't play the camera's video format. Try Chrome or Edge on a computer that supports HEVC video, or open it in Google Drive and label it here."; };
+
+function details() {
+  const c = cur; if (!c) return;
+  const move = c.moved == null ? '' : c.moved > 30 ? ' · the car was moving' : ' · the car stood still';
+  $('about').textContent = `${dayOf(c.time)}, ${hm(c.time)}${move}` + (c.problem ? ` · ${c.problem}` : c.bands ? '' : ' · listening…');
+  const w = $('wave'), r = devicePixelRatio || 1, W = w.width = w.clientWidth * r, H = w.height = w.clientHeight * r, g = w.getContext('2d');
+  if (!c.bands) return;
+  const steps = c.bands.length / 4, cols = Math.floor(W / (3 * r)), v = $('video'), style = getComputedStyle(document.documentElement);
+  const len = steps * HOP / 16000, now = v.currentTime / len;
+  const loud = i => Math.max(c.bands[i * 4], c.bands[i * 4 + 1], c.bands[i * 4 + 2], c.bands[i * 4 + 3]);
+  let lo = 255, hi = 0; for (let i = 0; i < steps; i++) { lo = Math.min(lo, loud(i)); hi = Math.max(hi, loud(i)); }
+  for (let x = 0; x < cols; x++) {
+    let m = 0; for (let i = Math.floor(x * steps / cols); i < Math.max(Math.floor(x * steps / cols) + 1, Math.floor((x + 1) * steps / cols)); i++) m = Math.max(m, loud(i));
+    const h = Math.max(2 * r, (m - lo) / Math.max(40, hi - lo) * H * .85);
+    g.fillStyle = style.getPropertyValue(x / cols <= now ? '--accent' : '--muted'); g.globalAlpha = x / cols <= now ? 1 : .5;
+    g.fillRect(x * 3 * r, (H - h) / 2, 2 * r, h);
+  }
+}
+$('video').ontimeupdate = details;
+addEventListener('resize', details);
+$('wave').onclick = e => { const v = $('video'); if (cur?.bands) { v.currentTime = e.offsetX / $('wave').clientWidth * (cur.bands.length / 4 * HOP / 16000); v.play().catch(() => {}); } };
+
+function move(step) {
+  const i = clips.indexOf(cur);
+  for (let k = i + step; k >= 0 && k < clips.length; k += step) if (passes(clips[k])) return select(clips[k]);
+}
+function label(id) {
+  if (!cur) return;
+  undo = [[cur.key, labels[cur.key]]];
+  labels[cur.key] = id; keep();
+  const before = cur; move(1);
+  if (cur === before) refresh();
+}
+$('lens').onclick = () => { rear = !rear; select(cur); };
+$('loud').onclick = loudest;
+addEventListener('keydown', e => {
+  if (!cur || e.ctrlKey && e.key !== 'z' || e.metaKey || e.altKey) return;
+  const v = $('video'), k = e.key.toLowerCase();
+  if (k >= '1' && k <= '4') label(LABELS[k - 1][0]);
+  else if (k === ' ') { v.paused ? v.play().catch(() => {}) : v.pause(); }
+  else if (k === 'arrowdown') move(1); else if (k === 'arrowup') move(-1);
+  else if (k === 'arrowleft') v.currentTime -= 3; else if (k === 'arrowright') v.currentTime += 3;
+  else if (k === 'r') $('lens').click(); else if (k === 'l') loudest();
+  else if (k === 'z' && e.ctrlKey) undoLast();
+  else return;
+  e.preventDefault();
+}, true);
+
+// ---------------------------------------------------------------- saving
+const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); };
+$('export').onclick = async () => {
+  const b = $('export'); b.disabled = true;
+  const out = { app:'mazda2-labels', version:1, step:HOP / 16000, bandsHz:EDGES, clips:[] };
+  const mine = clips.filter(c => labels[c.key]);
+  for (const [i, c] of mine.entries()) {
+    b.textContent = `Preparing ${i + 1} of ${mine.length}…`;
+    await learn(c);
+    out.clips.push({ key:c.key, name:(c.front || c.rear).name, label:labels[c.key], movedMetres:c.moved == null ? null : Math.round(c.moved), problem:c.problem, bands:c.bands ? b64(c.bands) : null, records:(c.records || []).map(b64) });
+  }
+  try {
+    b.textContent = 'Saving…';
+    const zipped = new Uint8Array(await new Response(new Blob([JSON.stringify(out)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+    await script('saveTraining', b64(zipped));
+    $('status').textContent = `Saved ${out.clips.length} labelled clips to your Drive.`;
+  } catch (e) { $('status').textContent = "Couldn't save: " + e.message; }
+  b.textContent = 'Save labels'; b.disabled = false;
+};
+</script>
+</body></html>

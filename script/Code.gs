@@ -10,6 +10,9 @@
 const HOME = 'Mazda 2 app';
 const FOLDER_PATH = ['Dashcam clips'];
 const BACKUP_PATH = ['Backups'];
+const LABELS_PATH = ['Clip labels'];
+const LABELS_NAME = 'labels.json';
+const TRAINING_NAME = 'labels with sound.json.gz';
 const BACKUP_NAME = 'Mazda 2 backup.json.gz';
 
 function isOwner_() {
@@ -19,7 +22,8 @@ function isOwner_() {
 
 function doGet(e) {
   if (isOwner_() && !(e && e.parameter && e.parameter.connect)) {
-    return HtmlService.createHtmlOutputFromFile('View').setTitle('Mazda 2')
+    const review = e && e.parameter && e.parameter.page === 'review';
+    return HtmlService.createHtmlOutputFromFile(review ? 'Review' : 'View').setTitle(review ? 'Clip review' : 'Mazda 2')
       .addMetaTag('viewport', 'width=device-width,initial-scale=1');
   }
   return connectPage_();
@@ -30,6 +34,54 @@ function loadBackup() {
   if (!isOwner_()) throw new Error('Only the owner can open this.');
   const f = backupFile_();
   return f ? Utilities.ungzip(f.getBlob().setContentType('application/x-gzip')).getDataAsString('UTF-8') : '';
+}
+
+// The review page: the clips in Drive, the labels so far, and the address of the trips page.
+function reviewData() {
+  if (!isOwner_()) throw new Error('Only the owner can open this.');
+  const files = [];
+  let page = '';
+  do {
+    const q = encodeURIComponent("'" + folderId_(FOLDER_PATH) + "' in parents and trashed = false");
+    const res = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files?pageSize=1000&fields=nextPageToken,files(id,name,size)&q=' + q + (page ? '&pageToken=' + encodeURIComponent(page) : ''), {
+      headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }
+    });
+    const o = JSON.parse(res.getContentText());
+    files.push.apply(files, o.files);
+    page = o.nextPageToken || '';
+  } while (page);
+  const f = named_(LABELS_NAME);
+  return JSON.stringify({ files: files, labels: f ? JSON.parse(f.getBlob().getDataAsString()) : {}, url: ScriptApp.getService().getUrl() });
+}
+
+function pageUrl() {
+  return ScriptApp.getService().getUrl();
+}
+
+// Lets the owner's own page fetch the clips straight from Drive for the next hour at most.
+function driveToken() {
+  if (!isOwner_()) throw new Error('Only the owner can open this.');
+  return ScriptApp.getOAuthToken();
+}
+
+function saveLabels(text) {
+  if (!isOwner_()) throw new Error('Only the owner can do this.');
+  JSON.parse(text);
+  const f = named_(LABELS_NAME);
+  if (f) f.setContent(text); else DriveApp.getFolderById(folderId_(LABELS_PATH)).createFile(LABELS_NAME, text, 'application/json');
+}
+
+// Labels with the sound measurements of each clip, to teach the app from.
+function saveTraining(data) {
+  if (!isOwner_()) throw new Error('Only the owner can do this.');
+  const old = named_(TRAINING_NAME);
+  if (old) old.setTrashed(true);
+  DriveApp.getFolderById(folderId_(LABELS_PATH)).createFile(Utilities.newBlob(Utilities.base64Decode(data), 'application/gzip', TRAINING_NAME));
+}
+
+function named_(name) {
+  const it = DriveApp.getFolderById(folderId_(LABELS_PATH)).getFilesByName(name);
+  return it.hasNext() ? it.next() : null;
 }
 
 function backupFile_() {
