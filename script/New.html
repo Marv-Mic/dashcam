@@ -63,6 +63,12 @@
   .screen em { position:absolute; inset:0; display:grid; place-content:center; color:#fff; font-style:normal; }
   #watch .mapbox { position:relative; top:0; margin:0; height:auto; grid-column:2; grid-row:2; }
   #watch #info { display:none; }
+  #cmp { position:fixed; inset:0; z-index:6; display:grid; grid-template:auto minmax(0,1fr) auto / minmax(0,1fr); gap:12px; padding:14px 20px 16px; background:var(--bg); }
+  #cmp .bar { display:flex; align-items:center; gap:10px 14px; flex-wrap:wrap; }
+  #cstage { position:relative; overflow:hidden; border-radius:16px; background:#000; cursor:zoom-in; } #cstage.zoom { cursor:zoom-out; }
+  #cstage video { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; visibility:hidden; } #cstage video.now { visibility:visible; } #cstage.zoom video { transform:scale(3); }
+  #cstage em { position:absolute; inset:0; display:grid; place-content:center; color:#fff; font-style:normal; }
+  #cseek { flex:1; min-width:160px; accent-color:var(--accent); }
   #seek { position:relative; height:34px; cursor:pointer; touch-action:none; }
   #seek div { position:absolute; top:12px; height:10px; background:var(--line); border-radius:3px; }
   #seek b { position:absolute; top:12px; left:0; height:10px; border-radius:3px; background:var(--accent); pointer-events:none; opacity:.55; }
@@ -77,7 +83,7 @@
 <div id="page" hidden>
   <section class="card stats" id="stats"></section>
   <section class="card">
-    <div class="top"><h2>Trips</h2><span class="m" id="sum"></span><span class="grow"></span><span class="m" id="space" hidden><span></span> <select aria-label="Space for trip footage"></select> <button class="quiet" hidden></button></span><div class="seg" id="chips"></div></div>
+    <div class="top"><h2>Trips</h2><span class="m" id="sum"></span><span class="grow"></span><button class="btn" id="compare" hidden>Compare sizes</button><span class="m" id="space" hidden><span></span> <select aria-label="Space for trip footage"></select> <button class="quiet" hidden></button></span><div class="seg" id="chips"></div></div>
     <div class="trips">
       <div class="list"><div id="list"></div><button class="quiet" id="more"></button></div>
       <div class="mapbox"><div id="map"></div><div id="info" hidden></div>
@@ -90,6 +96,11 @@
   </section>
   <footer id="pick" hidden><span class="m">This is the new layout.</span><button class="btn" id="keep">Keep this layout</button></footer>
 </div></main>
+<div id="cmp" hidden>
+  <div class="bar"><h2>Pick a size for trip footage</h2><span class="m" id="cinfo"></span><span class="grow"></span><button class="btn" id="cuse"></button><button class="quiet" id="cclose">Close</button></div>
+  <div id="cstage" title="Click a spot to look closer"><em></em></div>
+  <div class="bar"><div class="seg" id="csize"></div><div class="seg" id="clens"></div><div class="seg" id="cclip"></div><button class="btn" id="cplay">Play</button><input type="range" id="cseek" min="0" max="59" step="0.03" value="20" aria-label="Position in the clip"></div>
+</div>
 <div id="watch" hidden>
   <div class="bar"><h2 id="wtitle"></h2><span id="standin" hidden></span><span class="grow"></span><button class="quiet" id="keeptrip"></button><button class="btn" id="wclose">Close</button></div>
   <div id="screens">
@@ -241,13 +252,13 @@ const PREVIEW = document.body.hasAttribute('data-preview');
 const DAYS = 14;
 const NAME = /^trip_(\d{10})_\w+?([FR])\.mp4$/i;
 const call = (name, ...a) => new Promise((ok, no) => google.script.run.withSuccessHandler(ok).withFailureHandler(no)[name](...a));
-let clips = [], W = null;
+let clips = [], W = null, C = null;
 
 async function footage() {
   try {
-    const { files, limit } = JSON.parse(await call('tripFootage', PREVIEW));
+    const { files, limit, test } = JSON.parse(await call('tripFootage', PREVIEW));
     if (PREVIEW) { standIns(files); draw(); return; }
-    space(files, limit);
+    space(files, limit); compare(test || [], limit);
     // Front and rear of the same minute can start a second apart.
     clips = [];
     files.map(f => ({ f, m:f.name.match(NAME) })).filter(x => x.m).sort((a, b) => a.m[1] - b.m[1]).forEach(({ f, m }) => {
@@ -262,12 +273,56 @@ function space(files, limit) {
   const sum = l => l.reduce((a, f) => a + f.size, 0) / 1e9, used = sum(files), kept = sum(files.filter(f => f.kept));
   const [text, pick, ok] = $('space').children;
   text.textContent = (kept >= limit * .9 ? 'Kept trips have nearly filled the limit, so new ones may not fit. ' : '') + `Footage ${used.toFixed(1)} GB of`;
-  pick.replaceChildren(...[...new Set([2, 5, 10, 15, limit])].sort((a, b) => a - b).map(g => { const o = el('option', '', g + ' GB'); o.value = g; return o; }));
+  pick.replaceChildren(...[...new Set([2, 5, 7.5, limit])].sort((a, b) => a - b).map(g => { const o = el('option', '', g + ' GB'); o.value = g; return o; }));
   pick.value = limit; ok.hidden = true; $('space').hidden = false;
   const save = async () => { ok.hidden = true; try { await call('saveTripLimit', Number(pick.value)); footage(); } catch (e) { text.textContent = 'Could not change it: ' + e.message; } };
   pick.onchange = () => { if (Number(pick.value) >= used) save(); else { ok.hidden = false; ok.textContent = 'This deletes your oldest trips. Go ahead'; } };
   ok.onclick = save;
 }
+// ---- the same moments in three sizes, to choose from
+const SIZES = { a:'Large', b:'Medium', c:'Small' };
+function compare(test, limit) {
+  const all = {};
+  test.forEach(f => { const m = f.name.match(/^test_([abc])_(\d{10})_\w+?([FR])\.mp4$/i); if (m) { const s = m[1].toLowerCase(), l = m[3].toUpperCase(); (all[l] || (all[l] = {}))[s] = (all[l][s] || []).concat({ f, at:Number(m[2]) }).sort((x, y) => x.at - y.at); } });
+  const ready = all.F && ['a', 'b', 'c'].every(s => all.F[s] && all.F[s].length === all.F.a.length);
+  $('compare').hidden = !ready;
+  if (!ready) return;
+  // Hours that fit, from the real sizes of these one-minute clips.
+  const mean = l => l && l.length ? l.reduce((a, x) => a + x.f.size, 0) / l.length : 0;
+  const hours = s => limit * 1e9 / ((mean(all.F[s]) + (mean((all.R || {})[s]) || { a:7.5e6, b:5.3e6, c:3.4e6 }[s])) * 60); // no rear clips yet: their expected size
+  C = { all, hours, size:'a', lens:'F', clip:0 };
+}
+$('compare').onclick = () => { $('cmp').hidden = false; document.body.style.overflow = 'hidden'; cload(); };
+$('cclose').onclick = () => { $('cmp').hidden = true; document.body.style.overflow = ''; $('cstage').querySelectorAll('video').forEach(v => v.remove()); };
+const seg = (id, items, now, pick) => $(id).replaceChildren(...items.map(([k, t]) => { const b = el('button', k === now ? 'on' : '', t); b.onclick = () => pick(k); return b; }));
+const cvs = () => [...$('cstage').querySelectorAll('video')];
+function cshow() {
+  cvs().forEach(v => v.classList.toggle('now', v.dataset.s === C.size));
+  seg('csize', Object.entries(SIZES).map(([k, n]) => [k, `${n} · ${C.hours(k).toFixed(1)} h`]), C.size, k => { C.size = k; cshow(); });
+  seg('clens', C.all.R ? [['F', 'Front'], ['R', 'Rear']] : [['F', 'Front']], C.lens, k => { C.lens = k; C.clip = 0; cload(); });
+  seg('cclip', C.all[C.lens].a.map((x, i) => [i, 'Moment ' + (i + 1)]), C.clip, k => { C.clip = k; cload(); });
+  $('cinfo').textContent = 'Keys 1, 2 and 3 switch size on the same frame. Click the picture to look closer.' + (C.size === 'c' ? ' Small plays less smoothly.' : '');
+  $('cuse').textContent = 'Use ' + SIZES[C.size]; $('cuse').disabled = false;
+}
+async function cload() {
+  const turn = C.turn = (C.turn || 0) + 1, note = $('cstage').querySelector('em');
+  $('cplay').textContent = 'Play'; cvs().forEach(v => v.remove()); note.hidden = false; note.textContent = 'Loading…'; cshow();
+  try {
+    const urls = await Promise.all(['a', 'b', 'c'].map(s => { const x = (C.all[C.lens][s] || [])[C.clip]; if (!x) throw new Error('one size is still uploading'); return load(x.f); }));
+    if (turn !== C.turn || $('cmp').hidden) return;
+    urls.forEach((u, i) => { const v = el('video'); v.dataset.s = 'abc'[i]; v.muted = i > 0; v.playsInline = true; v.src = u; v.onloadedmetadata = () => { v.currentTime = Number($('cseek').value); }; $('cstage').append(v); });
+    cvs()[0].ontimeupdate = () => { if (cvs()[0].paused) return; const t = cvs()[0].currentTime; $('cseek').value = t; cvs().slice(1).forEach(v => { if (Math.abs(v.currentTime - t) > .15) v.currentTime = t; }); };
+    cvs()[0].onended = () => { $('cplay').textContent = 'Play'; };
+    note.hidden = true; cshow();
+  } catch (e) { if (turn === C.turn) note.textContent = 'Could not load: ' + e.message; }
+}
+$('cseek').oninput = () => cvs().forEach(v => { v.currentTime = Number($('cseek').value); });
+$('cplay').onclick = () => { const v = cvs(); if (!v.length) return; const on = v[0].paused; if (on) v.forEach(x => x.play().catch(() => {})); else { v.forEach(x => x.pause()); v.forEach(x => { x.currentTime = v[0].currentTime; }); } $('cplay').textContent = on ? 'Pause' : 'Play'; };
+$('cstage').onclick = e => { const r = $('cstage').getBoundingClientRect(), z = $('cstage').classList.toggle('zoom'); if (z) cvs().forEach(v => { v.style.transformOrigin = `${(e.clientX - r.left) / r.width * 100}% ${(e.clientY - r.top) / r.height * 100}%`; }); };
+$('cuse').onclick = async () => {
+  $('cuse').disabled = true; $('cuse').textContent = 'Saving…';
+  try { await call('chooseSize', C.size); $('cclose').click(); $('compare').hidden = true; C = null; } catch (e) { $('cuse').textContent = 'Could not save: ' + e.message; }
+};
 /** Preview only: parked clips play in place of the newest trips' own footage. */
 function standIns(files) {
   if (!files.length) return;
@@ -443,6 +498,7 @@ $('keeptrip').onclick = async () => {
   catch (e) { if (W === w) { keepText(); $('keeptrip').textContent = 'Could not keep it: ' + e.message; } }
 };
 document.addEventListener('keydown', e => {
+  if (C && !$('cmp').hidden) { const s = { 1:'a', 2:'b', 3:'c' }[e.key]; if (s) { C.size = s; cshow(); } else if (e.key === 'Escape') $('cclose').click(); return; }
   if (!W || e.ctrlKey || e.metaKey || e.altKey) return;
   const step = { ArrowLeft:-5, ArrowRight:5, ',':-1 / 30, '.':1 / 30 }[e.key];
   if (step) { if (Math.abs(step) < 1) play(false); go(W.at + step); }

@@ -147,6 +147,7 @@ object Drive {
         val out = post(net, c.driveUrl, body)
         val o = JSONObject(out)
         val free = o.optLong("free", -1)
+        TripClips.setLevel(c, o.optString("level"))
         if (free in 0 until 1_073_741_824L) warn(c, "Google Drive is nearly full",
             "%.1f GB left in your Google account. Clips keep uploading until it's full; free up space at one.google.com.".format(free / 1073741824.0))
         if (out.contains("storageQuota")) { warn(c, "Google Drive is full", "Saved clips are staying on your phone until you free up space in your Google account."); throw IllegalStateException("Drive full") }
