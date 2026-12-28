@@ -154,17 +154,18 @@ function doPost(e) {
   if (req.action === 'ping') return json_({ ok: true, free: freeBytes_() });
   if (req.action === 'backup') return saveBackup_(req.data, req.self);
   if (req.action === 'start') {
-    // Only dashcam videos of a sensible size, nothing else.
-    if (!/^[\w.-]{1,80}\.mp4$/i.test(String(req.name)) || !(Number(req.size) > 0 && Number(req.size) < 2e9)) return json_({ error: 'not a dashcam clip' });
+    // Only dashcam videos and the app's sound samples, of a sensible size, nothing else.
+    const sounds = /^Mazda 2 parking sounds[\w ().-]{0,40}\.zip$/.test(String(req.name));
+    if (!(sounds || /^[\w.-]{1,80}\.mp4$/i.test(String(req.name))) || !(Number(req.size) > 0 && Number(req.size) < 2e9)) return json_({ error: 'not a dashcam clip' });
     const res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id', {
       method: 'post',
       contentType: 'application/json; charset=UTF-8',
       headers: {
         Authorization: 'Bearer ' + ScriptApp.getOAuthToken(),
-        'X-Upload-Content-Type': 'video/mp4',
+        'X-Upload-Content-Type': sounds ? 'application/zip' : 'video/mp4',
         'X-Upload-Content-Length': String(req.size)
       },
-      payload: JSON.stringify({ name: req.name, parents: [folderId_(FOLDER_PATH)] }),
+      payload: JSON.stringify({ name: req.name, parents: [folderId_(sounds ? LABELS_PATH : FOLDER_PATH)] }),
       muteHttpExceptions: true
     });
     const h = res.getHeaders();
