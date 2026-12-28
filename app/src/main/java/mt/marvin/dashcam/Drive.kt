@@ -65,7 +65,7 @@ object Drive {
 
     /** Runs when Android sees unmetered internet. Persisted, so it survives a reboot. */
     fun schedule(c: Context) {
-        if (items(c).isEmpty()) return
+        if (items(c).isEmpty() || UploadJob.busy) return // a running upload picks up new clips by itself
         val js = c.getSystemService(JobScheduler::class.java)
         js.schedule(JobInfo.Builder(JOB, ComponentName(c, UploadJob::class.java))
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
@@ -85,8 +85,9 @@ object Drive {
 
     private fun runLocked(c: Context, net: Network, stop: () -> Boolean): Int {
         var finished = 0
-        for (item in items(c)) {
-            if (stop()) break
+        val seen = HashSet<String>()
+        while (!stop()) {
+            val item = items(c).firstOrNull { seen.add(it.name) } ?: break
             val uri = Uri.parse(item.uri)
             val exists = try { c.contentResolver.openFileDescriptor(uri, "r")?.close(); true } catch (_: Exception) { false }
             if (!exists) { Log.add("Drive: ${item.name} no longer on the phone, skipped"); update(c, item, remove = true); continue }
@@ -220,19 +221,23 @@ object Drive {
 
 /** Background upload, started by Android only on unmetered internet (so never on mobile data). */
 class UploadJob : JobService() {
+    companion object { @Volatile var busy = false }
     @Volatile private var stopped = false
 
     override fun onStartJob(params: JobParameters): Boolean {
         val net = params.network ?: return false
         stopped = false
+        busy = true
         val prefs = getSharedPreferences("drive", MODE_PRIVATE)
         Thread {
             var again: Boolean
             try {
                 val n = Drive.run(applicationContext, net) { stopped }
                 prefs.edit().putInt("done", prefs.getInt("done", 0) + n).apply()
+                busy = false // before looking: a clip added from here on schedules its own upload
                 again = Drive.waiting(applicationContext) > 0
             } catch (e: Exception) {
+                busy = false
                 Log.add("Drive upload paused: $e")
                 again = true
             }
@@ -246,6 +251,7 @@ class UploadJob : JobService() {
 
     override fun onStopJob(params: JobParameters): Boolean {
         stopped = true
+        busy = false
         return true // carry on when unmetered internet is back
     }
 }

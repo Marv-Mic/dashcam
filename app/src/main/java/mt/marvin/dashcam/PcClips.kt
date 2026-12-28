@@ -98,7 +98,7 @@ object PcClips {
     }
 
     fun schedule(c: Context) {
-        if (!Drive.on(c) || copied(c).isEmpty() && TripClips.copied(c).isEmpty()) return
+        if (!Drive.on(c) || copied(c).isEmpty() && !TripClips.toShrink(c)) return
         c.getSystemService(JobScheduler::class.java).schedule(JobInfo.Builder(JOB, ComponentName(c, ShrinkJob::class.java))
             .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
             .setPersisted(true)
@@ -214,9 +214,11 @@ class ShrinkJob : JobService() {
 
     override fun onStartJob(params: JobParameters): Boolean {
         stopped = false
+        // During a drive the phone has its hands full with copying. It's scheduled again when the drive ends.
+        val halt = { stopped || CarSyncService.running }
         Thread {
-            try { PcClips.shrinkAll(applicationContext) { stopped } } catch (e: Exception) { Log.add("PC clips: $e") }
-            try { TripClips.shrinkAll(applicationContext) { stopped } } catch (e: Exception) { Log.add("Trip footage: $e") }
+            try { PcClips.shrinkAll(applicationContext, halt) } catch (e: Exception) { Log.add("PC clips: $e") }
+            try { TripClips.shrinkAll(applicationContext, halt) } catch (e: Exception) { Log.add("Trip footage: $e") }
             if (!stopped) jobFinished(params, false)
         }.start()
         return true

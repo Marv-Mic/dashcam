@@ -265,12 +265,29 @@ class CarSyncService : Service(), Cam.Listener {
         TripClips.driveEnded(applicationContext)
         Thread {
             // Let a trip sync in progress finish its current clip, then let go of the camera (unless you're saving clips).
+            // The camera's Wi-Fi often stays on after parking: fetch the drive's last clips for as long as it answers,
+            // ten minutes at most, then let go so it doesn't draw on the car battery.
             var waited = 0
-            while ((Trips.syncing || TripClips.running) && waited < 20) { Thread.sleep(500); waited++ }
+            while (!running && (Trips.syncing && waited < 20 || Cam.connected && !TripClips.finished && waited < 1200)) {
+                TripClips.tick(applicationContext)
+                Thread.sleep(500); waited++
+            }
+            Log.add("Auto-sync: stayed ${waited / 2} s after parking, " + if (!Cam.connected) "camera out of reach" else if (TripClips.finished) "all of this drive copied" else "time was up")
             if (running) return@Thread // the car reconnected meanwhile: leave the new sync alone
+            TripClips.stop = true
+            waited = 0
+            while (!running && TripClips.running && waited < 20) { Thread.sleep(500); waited++ }
+            if (running) return@Thread
             PcClips.stop = true
             if (!SaveService.running) Cam.release(applicationContext)
             Log.add("Auto-sync: done")
+            if (TripClips.copied(applicationContext).isNotEmpty()) {
+                getSystemService(NotificationManager::class.java).notify(4, Notification.Builder(this, "carsync").setSmallIcon(R.drawable.ic_launcher_fg)
+                    .setContentTitle("${Car.NAME}: getting your trip ready for the PC").setOngoing(true).build())
+                try { TripClips.shrinkNow(applicationContext) { running } } catch (e: Exception) { Log.add("Trip footage: $e") }
+            }
+            PcClips.schedule(applicationContext) // whatever is left, on Wi-Fi
+            if (running) return@Thread
             awake?.let { if (it.isHeld) it.release() }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
