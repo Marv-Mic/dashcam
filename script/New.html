@@ -113,7 +113,7 @@ function loadMap(key) {
     const c = (color, elementType, featureType) => Object.assign({ elementType, stylers:[{ color }] }, featureType ? { featureType } : {});
     const night = [c('#242f3e', 'geometry'), c('#9aa0a6', 'labels.text.fill'), c('#242f3e', 'labels.text.stroke'), c('#38414e', 'geometry', 'road'), c('#212a37', 'geometry.stroke', 'road'), c('#5f6670', 'geometry', 'road.highway'), c('#17263c', 'geometry', 'water')];
     // The wheel scrolls the page; zoom with the buttons, a double-click or two fingers.
-    map = new google.maps.Map($('map'), { center:{ lat:35.9, lng:14.4 }, zoom:11, scrollwheel:false, gestureHandling:'greedy', streetViewControl:false, mapTypeControl:false, clickableIcons:false, styles:(dark ? night : []).concat(hide) });
+    map = new google.maps.Map($('map'), { center:{ lat:35.9, lng:14.4 }, zoom:11, scrollwheel:false, zoomControl:true, cameraControl:false, gestureHandling:'greedy', streetViewControl:false, mapTypeControl:false, clickableIcons:false, styles:(dark ? night : []).concat(hide) });
     drawMap();
   };
   const x = document.createElement('script');
