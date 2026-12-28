@@ -102,6 +102,10 @@ object Log {
         val known = Settings.groups.flatMap { it.items }.associateBy { it.cmd }
         val values = try { Cam.status() } catch (_: Exception) { emptyMap() }
         val unknown = values.keys.filter { it !in known && it !in Settings.NOT_SETTINGS }.sorted()
+        Settings.groups.first { it.items.any { i -> i.cmd == 8205 } }.let { g ->
+            r.append("Parking settings: ").append(g.items.filter { it.cmd in values }.joinToString("; ") { i ->
+                "${i.name}=${i.options.firstOrNull { o -> o.first == values[i.cmd] }?.second ?: values[i.cmd]}" }).append('\n')
+        }
         r.append("In the app: ${values.keys.count { it in known }}. Not mapped yet: ${unknown.joinToString(" ") { "$it=${values[it]}" }}\n")
         if (full) {
         fun section(title: String, max: Int = 6000, f: () -> String) {
