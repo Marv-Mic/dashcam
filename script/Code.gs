@@ -23,7 +23,14 @@ function isOwner_() {
   return !!me && Session.getActiveUser().getEmail() === me;
 }
 
+// The browser tab's icon has to come from a public address. This one is the app's icon and nothing else.
+const ICON = 'https://raw.githubusercontent.com/Marv-Mic/dashcam/main/script/icon.png';
 function doGet(e) {
+  const out = page_(e);
+  try { out.setFaviconUrl(ICON); } catch (x) { console.log('Icon: ' + x); } // the page matters more
+  return out;
+}
+function page_(e) {
   if (isOwner_() && !(e && e.parameter && e.parameter.connect)) {
     const page = e && e.parameter && e.parameter.page, review = page === 'review';
     const fresh = page === 'new' || PropertiesService.getScriptProperties().getProperty('NEW_LAYOUT') === 'yes';
