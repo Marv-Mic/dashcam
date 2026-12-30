@@ -19,6 +19,9 @@ import kotlin.concurrent.withLock
  * Runs as a foreground service only while you're saving, so it keeps going if you switch apps.
  */
 class SaveService : Service() {
+    /** Android 15 and later allow 6 hours a day of this in the background; past that the service has to stop itself. */
+    override fun onTimeout(startId: Int, type: Int) { stopSelf() }
+
 
     data class Progress(val clip: Clip?, val done: Int, val total: Int, val bytes: Long, val size: Long, val speed: Double)
 

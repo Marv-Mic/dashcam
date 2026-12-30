@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths-ignore: ["preview.html"]
   workflow_dispatch:
+    inputs:
+      play_pem:
+        description: "Google Play's public encryption key, to hand Play the signing key (encrypted, so only Google can open it)"
+        required: false
 
 permissions:
   contents: write
@@ -26,24 +30,51 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.7"
+          gradle-version: "8.11.1"
       - name: Compile check (no signing secret yet)
         if: env.HAS_KEY != 'true'
         continue-on-error: true
-        run: gradle compileReleaseKotlin --no-daemon
+        run: gradle compileDirectReleaseKotlin --no-daemon
       - name: Build APK
         if: env.HAS_KEY == 'true'
         env:
           KS_PASS: ${{ secrets.KS_PASS }}
           # Google Maps key, locked to this app's package and signing key in Google Cloud. Optional: without it the free map is used.
           MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
-        run: gradle assembleRelease --no-daemon --stacktrace
-      - name: Publish as the "dashcam-latest" release
+        run: gradle assembleDirectRelease bundlePlayRelease --no-daemon --stacktrace
+      - name: Keep the Google Play version
         if: env.HAS_KEY == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/release/app-release.apk dashcam.apk
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab mazda2-play.aab
+          gh release delete play -y --cleanup-tag || true
+          gh release create play mazda2-play.aab --prerelease --target "$GITHUB_SHA" \
+            --title "Mazda 2 for Google Play (build ${{ github.run_number }})" \
+            --notes "Only for uploading to Play Console. It can't be installed directly."
+      - name: Lock the signing key for Google Play
+        if: env.HAS_KEY == 'true' && inputs.play_pem != ''
+        env:
+          KS_PASS: ${{ secrets.KS_PASS }}
+          PLAY_PEM: ${{ inputs.play_pem }}
+        run: |
+          printf '%s' "$PLAY_PEM" > play.pem
+          curl -sSfo pepk.jar https://www.gstatic.com/play-apps-publisher-rapid/signing-tool/prod/pepk.jar
+          java -jar pepk.jar --keystore=signing/release.p12 --alias=light --output=play-key.zip \
+            --include-cert --rsa-aes-encryption --encryption-key-path=play.pem \
+            --keystore-pass="$KS_PASS" --key-pass="$KS_PASS"
+      - uses: actions/upload-artifact@v4
+        if: env.HAS_KEY == 'true' && inputs.play_pem != ''
+        with:
+          name: play-key
+          path: play-key.zip
+          retention-days: 1
+      - name: Publish as the "dashcam-latest" release
+        if: env.HAS_KEY == 'true' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp app/build/outputs/apk/direct/release/app-direct-release.apk dashcam.apk
           echo "${{ github.run_number }}" > version.txt
           gh release delete dashcam-latest -y --cleanup-tag || true
           gh release create dashcam-latest dashcam.apk version.txt \

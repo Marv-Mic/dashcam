@@ -110,6 +110,9 @@ class CarBluetooth : BroadcastReceiver() {
 }
 
 class CarSyncService : Service(), Cam.Listener {
+    /** Android 15 and later allow 6 hours a day of this in the background; past that the service has to stop itself. */
+    override fun onTimeout(startId: Int, type: Int) { stopSelf() }
+
     companion object {
         @Volatile var running = false
         private const val MAX_REJOINS = 5

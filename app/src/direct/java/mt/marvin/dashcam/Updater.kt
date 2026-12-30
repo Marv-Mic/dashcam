@@ -1,5 +1,6 @@
 package mt.marvin.dashcam
 
+import android.app.Activity
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -9,6 +10,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.concurrent.thread
 
 /** Checks the GitHub release for a newer build and installs it in place. Only runs when you tap the button. */
 object Updater {
@@ -34,6 +36,33 @@ object Updater {
     }
 
     fun current(c: Context): Long = c.packageManager.getPackageInfo(c.packageName, 0).longVersionCode
+
+    private var newer: Long? = null
+
+    /** First tap checks, second tap installs. button: puts a text on the update button. */
+    fun tap(a: Activity, button: (String) -> Unit) {
+        if (newer != null) {
+            button("Downloading…")
+            thread {
+                try { install(a.applicationContext) } catch (e: Exception) {
+                    Ui.toast(a, "Update failed: ${e.message}")
+                    a.runOnUiThread { button("Update now") }
+                }
+            }
+            return
+        }
+        button("Checking…")
+        thread {
+            val latest = latest()
+            a.runOnUiThread {
+                when {
+                    latest == null -> button("Couldn't check. Try again")
+                    latest > current(a) -> { newer = latest; button("Update now (build $latest)") }
+                    else -> button("Up to date")
+                }
+            }
+        }
+    }
 
     /** Newest build number on GitHub, or null if it can't be read. */
     fun latest(): Long? = try {

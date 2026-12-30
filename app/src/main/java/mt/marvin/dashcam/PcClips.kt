@@ -173,6 +173,9 @@ object PcClips {
 
 /** Copies in the background, so the screen can go off and you can drive while it works. */
 class PcClipsService : Service() {
+    /** Android 15 and later allow 6 hours a day of this in the background; past that the service has to stop itself. */
+    override fun onTimeout(startId: Int, type: Int) { stopSelf() }
+
     companion object { @Volatile var running = false }
 
     override fun onBind(i: Intent?): IBinder? = null
