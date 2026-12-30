@@ -5,7 +5,7 @@ plugins {
 
 android {
     namespace = "mt.marvin.dashcam"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "mt.marvin.dashcam"
@@ -15,6 +15,13 @@ android {
         versionName = "1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
         // Comes from the MAPS_API_KEY repository secret at build time; never stored in the code.
         manifestPlaceholders["mapsKey"] = System.getenv("MAPS_API_KEY") ?: ""
+    }
+
+    // direct: from GitHub, updates itself. play: from Google Play, which does the updating and asks for a newer Android target.
+    flavorDimensions += "store"
+    productFlavors {
+        create("direct") { dimension = "store" }
+        create("play") { dimension = "store"; targetSdk = 36 }
     }
 
     signingConfigs {
@@ -57,6 +64,8 @@ dependencies {
     // Shrinks parking clips before they go to Drive.
     implementation("androidx.media3:media3-transformer:1.4.1")
     implementation("androidx.media3:media3-effect:1.4.1")
+    // Lets the app's own update button hand over to Google Play.
+    "playImplementation"("com.google.android.play:app-update:2.1.0")
     // Google map for Trips (only used when a Maps key was built in).
     implementation("com.google.android.gms:play-services-maps:19.0.0")
 }

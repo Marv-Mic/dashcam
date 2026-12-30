@@ -20,7 +20,6 @@ class SettingsActivity : Activity() {
     private lateinit var testOut: TextView
     private lateinit var shareBtn: TextView
     private lateinit var updateBtn: TextView
-    private var newer: Long? = null
     private val SAVE_BACKUP = 21
     private val OPEN_BACKUP = 22
     private var lastTest = ""
@@ -630,28 +629,5 @@ class SettingsActivity : Activity() {
         }
     }
 
-    private fun update() {
-        val target = newer
-        if (target != null) {
-            updateBtn.text = "Downloading…"
-            thread {
-                try { Updater.install(applicationContext) } catch (e: Exception) {
-                    Ui.toast(this, "Update failed: ${e.message}")
-                    runOnUiThread { updateBtn.text = "Update now" }
-                }
-            }
-            return
-        }
-        updateBtn.text = "Checking…"
-        thread {
-            val latest = Updater.latest()
-            runOnUiThread {
-                when {
-                    latest == null -> updateBtn.text = "Couldn't check. Try again"
-                    latest > Updater.current(this) -> { newer = latest; updateBtn.text = "Update now (build $latest)" }
-                    else -> updateBtn.text = "Up to date"
-                }
-            }
-        }
-    }
+    private fun update() = Updater.tap(this) { updateBtn.text = it }
 }
