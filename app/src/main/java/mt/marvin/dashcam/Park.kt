@@ -55,18 +55,27 @@ object Park {
         return Gps.Point(System.currentTimeMillis() / 1000, lat, lon, 0f)
     }
 
+    private fun pin(s: Spot) = Intent(Intent.ACTION_VIEW, Uri.parse("geo:${s.lat},${s.lon}?q=${s.lat},${s.lon}(My%20car)")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    /** Shows the car on the map, without directions, in Google Maps (or any maps app). */
+    fun show(c: Context): Boolean {
+        val s = get(c) ?: return false
+        return try { c.startActivity(pin(s).setPackage("com.google.android.apps.maps")); true } catch (_: Exception) {
+            try { c.startActivity(pin(s)); true } catch (_: Exception) { false }
+        }
+    }
+
     /** Opens walking directions to the car in Google Maps (or any maps app). */
     fun directions(c: Context): Boolean {
         val s = get(c) ?: return false
         val nav = Intent(Intent.ACTION_VIEW, Uri.parse("google.navigation:q=${s.lat},${s.lon}&mode=w")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val geo = Intent(Intent.ACTION_VIEW, Uri.parse("geo:${s.lat},${s.lon}?q=${s.lat},${s.lon}(My car)")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return try { c.startActivity(nav); true } catch (_: Exception) {
-            try { c.startActivity(geo); true } catch (_: Exception) { false }
+            try { c.startActivity(pin(s)); true } catch (_: Exception) { false }
         }
     }
 }
 
-/** 1x1 round widget: tap for walking directions to where the car is parked. */
+/** 1x1 round widget: tap to see on the map where the car is parked. */
 class ParkWidget : AppWidgetProvider() {
     override fun onUpdate(c: Context, mgr: AppWidgetManager, ids: IntArray) = refresh(c)
 
@@ -84,11 +93,11 @@ class ParkWidget : AppWidgetProvider() {
     }
 }
 
-/** Invisible hop so the widget can open directions (or say there's no spot yet). */
+/** Invisible hop so the widget can open the map (or say there's no spot yet). */
 class ParkActivity : android.app.Activity() {
     override fun onCreate(saved: android.os.Bundle?) {
         super.onCreate(saved)
-        if (!Park.directions(this)) Ui.toast(this, "No parking spot yet. Open the Dashcam app in the car once.")
+        if (!Park.show(this)) Ui.toast(this, "No parking spot yet. Open the Dashcam app in the car once.")
         finish()
     }
 }
