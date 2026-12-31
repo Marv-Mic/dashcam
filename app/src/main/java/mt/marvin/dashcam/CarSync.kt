@@ -274,8 +274,10 @@ class CarSyncService : Service(), Cam.Listener {
             var waited = 0
             while (!running && (Trips.syncing && waited < 20 || Cam.connected && !TripClips.finished && waited < 1200)) {
                 TripClips.tick(applicationContext)
+                if (waited % 240 == 120 && Cam.connected) Battery.read(applicationContext) // resting voltage, for the trip list
                 Thread.sleep(500); waited++
             }
+            if (!running && Cam.connected) Battery.read(applicationContext)
             Log.add("Auto-sync: stayed ${waited / 2} s after parking, " + if (!Cam.connected) "camera out of reach" else if (TripClips.finished) "all of this drive copied" else "time was up")
             if (running) return@Thread // the car reconnected meanwhile: leave the new sync alone
             TripClips.stop = true

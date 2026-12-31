@@ -66,7 +66,7 @@ class BatteryActivity : Activity() {
 
         val help = card()
         help.addView(Ui.text(c, "With the engine running, about 13 to 15 V is normal. With it off, a healthy battery sits around 12.4 to 12.8 V.", 14f, R.color.muted))
-        help.addView(Ui.text(c, "Readings come from the dashcam's power cable, so they only exist while the app is connected.", 14f, R.color.muted).apply { setPadding(0, dp(8), 0, 0) })
+        help.addView(Ui.text(c, "Readings come from the dashcam's power cable, so they only exist while the app is connected. The dashcam measures volts, not current, so it can't tell how much charge a trip put back. Right after a drive the voltage also reads a little high.", 14f, R.color.muted).apply { setPadding(0, dp(8), 0, 0) })
         col.addView(help, gap(10))
     }
 

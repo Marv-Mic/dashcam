@@ -128,6 +128,7 @@ class GoogleTrips(private val a: Activity) {
             list.addView(Ui.text(a, if (trips.isEmpty()) Trips.progress.ifEmpty { "No trips yet. Each time the app connects to the dashcam it logs the routes from your clips (just the GPS, no video)." } else "No trips in this period.", 15f, R.color.muted).apply { setPadding(dp(4), dp(16), dp(4), 0) })
         }
         val day = DateTimeFormatter.ofPattern("EEE d MMM"); val hm = DateTimeFormatter.ofPattern("HH:mm")
+        val volts = Battery.all(a)
         shown.forEachIndexed { i, t ->
             val s = Instant.ofEpochSecond(t.start).atZone(ZoneId.systemDefault()); val e = Instant.ofEpochSecond(t.end).atZone(ZoneId.systemDefault())
             val card = LinearLayout(a).apply {
@@ -138,6 +139,9 @@ class GoogleTrips(private val a: Activity) {
             }
             card.addView(Ui.text(a, "${s.format(day)}  ${s.format(hm)}–${e.format(hm)}", 15f, if (i == sel) R.color.chip_on_fg else R.color.fg, bold = true))
             card.addView(Ui.text(a, "%.1f km · max %.0f km/h · ≈ €%.2f".format(t.km, t.maxKmh, t.km * cost), 13f, if (i == sel) R.color.chip_on_fg else R.color.muted))
+            Battery.trip(volts, t.start, t.end, trips.filter { it.start > t.end }.minOfOrNull { it.start } ?: Long.MAX_VALUE)?.let {
+                card.addView(Ui.text(a, it, 13f, if (i == sel) R.color.chip_on_fg else R.color.muted))
+            }
             list.addView(card, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(8) })
         }
 

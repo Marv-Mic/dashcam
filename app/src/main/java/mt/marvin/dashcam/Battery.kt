@@ -47,6 +47,21 @@ object Battery {
         return if (all.isEmpty()) all else all.subList(from, all.size)
     }
 
+    /**
+     * What a trip did for the battery, as far as it can be measured: minutes the alternator was charging it, and the voltage once parked.
+     * How much charge went in can't be known, because the camera sees volts, not current. [next] is when the following trip starts.
+     */
+    fun trip(all: List<Reading>, start: Long, end: Long, next: Long): String? {
+        val r = all.filter { it.epoch >= start - 180 && it.epoch <= minOf(end + 900, next - 180) }
+        val charging = r.zipWithNext().filter { (a, b) -> a.volts >= CHARGING && b.epoch - a.epoch <= 150 }.sumOf { (a, b) -> b.epoch - a.epoch } / 60
+        val parked = r.lastOrNull()?.takeIf { it.volts < CHARGING && it.epoch >= end - 60 }
+        return listOfNotNull(
+            if (charging > 0) "Charged for $charging min" else null,
+            parked?.let { "battery %.1f V when parked".format(it.volts) },
+        ).joinToString(" · ").replaceFirstChar { it.uppercase() }.ifEmpty { null }
+    }
+    private const val CHARGING = 13.4f
+
     /** What a 12 V battery's voltage means in plain words. */
     fun meaning(v: Float) = when {
         v > 15.2f -> "Higher than normal"
