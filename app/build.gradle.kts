@@ -10,6 +10,7 @@ android {
     defaultConfig {
         applicationId = "mt.marvin.dashcam"
         minSdk = 31
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         targetSdk = 34
         versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
         versionName = "1." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
@@ -68,4 +69,7 @@ dependencies {
     "playImplementation"("com.google.android.play:app-update:2.1.0")
     // Google map for Trips (only used when a Maps key was built in).
     implementation("com.google.android.gms:play-services-maps:19.0.0")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
 }
