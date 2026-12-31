@@ -22,10 +22,15 @@ class SettingsActivity : Activity() {
     private lateinit var updateBtn: TextView
     private val SAVE_BACKUP = 21
     private val OPEN_BACKUP = 22
+    private val PICK_FOLDER = 23
     private var lastTest = ""
     private var values: MutableMap<Int, Int> = mutableMapOf()
 
     private fun dp(v: Number) = Ui.dp(this, v)
+
+    private lateinit var folderText: android.widget.TextView
+    private lateinit var folderReset: View
+    private fun showFolder() { folderText.text = Folder.label(this); folderReset.visibility = if (Folder.picked(this) == null) View.GONE else View.VISIBLE }
 
     override fun onCreate(saved: Bundle?) {
         super.onCreate(saved)
@@ -49,6 +54,22 @@ class SettingsActivity : Activity() {
         r.addView(keep, Ui.lp(0, WRAP_CONTENT, 1f, dp(8)))
         r.addView(del, Ui.lp(0, WRAP_CONTENT, 1f))
         col.addView(r)
+
+        // Where saved clips go
+        col.addView(Ui.label(c, "WHERE CLIPS ARE SAVED"))
+        val sf = card()
+        folderText = Ui.text(c, "", 15f, bold = true)
+        sf.addView(folderText)
+        sf.addView(Ui.text(c, if (Folder.found()) "Tap Choose folder. It opens on your Dashcam folder: tap Use this folder, then Allow. Clips you saved before stay where they are." else "To use a folder next to Movies and Music, tap Choose folder, make a new folder there called Dashcam, then tap Use this folder. Clips you saved before stay where they are.", 14f, R.color.muted).apply { setPadding(0, dp(6), 0, 0) })
+        val sfr = Ui.row(c)
+        sfr.addView(Ui.button(c, "Choose folder", primary = true) {
+            try { @Suppress("DEPRECATION") startActivityForResult(Folder.ask(), PICK_FOLDER) } catch (_: Exception) { Ui.toast(c, "This phone has no folder picker") }
+        }, Ui.lp(0, WRAP_CONTENT, 1f, dp(10)))
+        folderReset = Ui.button(c, "Use Movies") { Folder.reset(c); showFolder() }
+        sfr.addView(folderReset, Ui.lp(0, WRAP_CONTENT, 1f))
+        sf.addView(sfr, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+        col.addView(sf)
+        showFolder()
 
         // Camera settings
         camBox = LinearLayout(c).apply { orientation = LinearLayout.VERTICAL }
@@ -554,6 +575,7 @@ class SettingsActivity : Activity() {
         if (code == 12) { recreate(); return }
         val uri = data?.data
         if (result != RESULT_OK || uri == null) return
+        if (code == PICK_FOLDER) { Ui.toast(this, Folder.pick(this, uri) ?: "New clips go to ${Folder.label(this)}"); showFolder(); return }
         if (code == SAVE_BACKUP) thread {
             try {
                 contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Backup.make(applicationContext)) }

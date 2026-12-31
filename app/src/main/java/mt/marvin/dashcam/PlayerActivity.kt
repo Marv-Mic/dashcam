@@ -77,7 +77,7 @@ class PlayerActivity : Activity() {
         body.addView(saveBtn, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
         body.addView(Ui.button(c, "Show on map") { showMap() }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
         body.addView(Ui.button(c, "Delete from camera") { confirmDelete() }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
-        msg = Ui.text(c, if (cap.files.values.any { SaveService.keeps(this, it) }) "Keep saves the originals to your gallery now, and a small copy to your PC page on Wi-Fi." else "Saved clips go to the Dashcam album in your gallery.", 13f, R.color.muted).apply { setPadding(dp(4), dp(14), 0, 0) }
+        msg = Ui.text(c, if (cap.files.values.any { SaveService.keeps(this, it) }) "Keep saves the originals to your gallery now, and a small copy to your PC page on Wi-Fi." else if (Drive.on(this)) "Saved clips go to your gallery, then move to Google Drive on Wi-Fi." else "Saved clips go to the Dashcam album in your gallery.", 13f, R.color.muted).apply { setPadding(dp(4), dp(14), 0, 0) }
         body.addView(msg)
         col.addView(body)
         setContentView(ScrollView(c).apply { addView(col) })
@@ -147,7 +147,7 @@ class PlayerActivity : Activity() {
         val all = cap.files.values
         val keep = all.any { SaveService.keeps(this, it) }
         saveBtn.text = when {
-            all.all { Saved.has(this, it.name) } -> if (keep) "✓ Kept, in your gallery" else "✓ In your gallery"
+            all.all { Saved.has(this, it.name) } -> if (keep) "✓ Kept, in your gallery" else if (Drive.on(this)) "✓ Saved" else "✓ In your gallery"
             all.any { SaveService.queued(it.name) } -> "Saving…"
             keep -> if (all.size > 1) "Keep (front and rear)" else "Keep"
             all.size > 1 -> "Save both to gallery"
@@ -166,7 +166,7 @@ class PlayerActivity : Activity() {
     private fun confirmDelete() {
         AlertDialog.Builder(this)
             .setTitle("Delete from camera?")
-            .setMessage(if (cap.files.values.all { Saved.has(this, it.name) }) "It's already in your gallery." else "This clip isn't saved to your phone. It will be gone for good.")
+            .setMessage(if (cap.files.values.all { Saved.has(this, it.name) }) "It's already saved." else "This clip isn't saved to your phone. It will be gone for good.")
             .setPositiveButton("Delete") { _, _ -> delete() }
             .setNegativeButton("Cancel", null)
             .show()

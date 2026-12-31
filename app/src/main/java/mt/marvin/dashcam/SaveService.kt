@@ -4,18 +4,16 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
-import android.provider.MediaStore
 import java.time.ZoneId
 import java.util.concurrent.LinkedBlockingDeque
 import kotlin.concurrent.withLock
 
 /**
- * Copies clips from the camera into the phone's gallery (Movies/Dashcam), one at a time.
+ * Copies clips from the camera into the phone's gallery (see Folder), one at a time.
  * Runs as a foreground service only while you're saving, so it keeps going if you switch apps.
  */
 class SaveService : Service() {
@@ -113,6 +111,7 @@ class SaveService : Service() {
                 listener?.onSaved(clip)
                 if (deleteAfter && Cam.delete(clip.path)) deleted++
             } catch (e: Exception) {
+                Log.add("Saving ${clip.name}: $e")
                 failed += clip.name
             }
             done++
@@ -137,15 +136,8 @@ class SaveService : Service() {
     }
 
     private fun copy(clip: Clip, progress: (Long, Double) -> Unit): android.net.Uri {
-        val values = ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, clip.name)
-            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Dashcam")
-            put(MediaStore.Video.Media.DATE_TAKEN, clip.time.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
-            put(MediaStore.Video.Media.IS_PENDING, 1)
-        }
-        val uri = contentResolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
-            ?: throw IllegalStateException("Gallery refused the file")
+        val file = Folder.create(this, clip.name, clip.time.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
+        val uri = file.uri
         var ok = false
         try {
             val here = TripClips.onPhone(this, clip)
@@ -176,12 +168,12 @@ class SaveService : Service() {
                     }
                 } finally { input.close(); con.disconnect() }
             }
-            contentResolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+            val done = file.finish()
             ok = true
+            return done
         } finally {
-            if (!ok) contentResolver.delete(uri, null, null)
+            if (!ok) file.discard()
         }
-        return uri
     }
 }
 
