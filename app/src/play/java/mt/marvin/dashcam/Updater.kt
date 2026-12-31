@@ -2,12 +2,15 @@ package mt.marvin.dashcam
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
-import com.google.android.play.core.appupdate.AppUpdateOptions
-import com.google.android.play.core.install.model.AppUpdateType
 import com.google.android.play.core.install.model.UpdateAvailability
 
-/** The Google Play version: Play itself downloads and installs, in its own screen over the app. Only runs when you tap the button. */
+/**
+ * The Google Play version: checks for a newer build, then opens the app's Google Play page, where you tap Update.
+ * Play's own update screen over the app got stuck on "Installing" twice (30 and 31 Dec 2026), so it isn't used. Only runs when you tap the button.
+ */
 object Updater {
     @Volatile var app: Context? = null
 
@@ -24,10 +27,15 @@ object Updater {
                     button("Up to date")
                 } else {
                     button("Check for update")
-                    play.startUpdateFlow(info, a, AppUpdateOptions.newBuilder(AppUpdateType.IMMEDIATE).build())
-                        .addOnFailureListener { button("Couldn't start the update. Try again") }
+                    openPlay(a)
                 }
             }
             .addOnFailureListener { button("Couldn't check. Try again") }
+    }
+
+    private fun openPlay(a: Activity) {
+        val page = "details?id=${a.packageName}"
+        try { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://$page")).setPackage("com.android.vending").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        catch (_: android.content.ActivityNotFoundException) { a.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/$page"))) }
     }
 }
