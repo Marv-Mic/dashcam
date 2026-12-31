@@ -94,7 +94,8 @@ object Drive {
             val exists = try { c.contentResolver.openFileDescriptor(uri, "r")?.close(); true } catch (_: Exception) { false }
             if (!exists) { Log.add("Drive: ${item.name} no longer on the phone, skipped"); update(c, item, remove = true); continue }
             if (upload(c, net, item, uri, stop)) {
-                if (uri.scheme == "file") java.io.File(uri.path!!).delete() else c.contentResolver.delete(uri, null, null)
+                // It's in Drive now: a file that can't be deleted must not send it again.
+                try { if (uri.scheme == "file") java.io.File(uri.path!!).delete() else Folder.delete(c, uri) } catch (e: Exception) { Log.add("Drive: couldn't remove ${item.name} from the phone: $e") }
                 update(c, item, remove = true)
                 finished++
                 Log.add("Drive: ${item.name} uploaded and removed from the phone")

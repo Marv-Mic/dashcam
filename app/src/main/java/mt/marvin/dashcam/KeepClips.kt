@@ -5,10 +5,8 @@ import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
-import android.content.ContentValues
 import android.content.Context
 import android.net.Network
-import android.provider.MediaStore
 import org.json.JSONObject
 import mt.marvin.dashcam.Drive.driveUrl
 import java.io.File
@@ -55,22 +53,16 @@ object KeepClips {
     @Synchronized fun save(c: Context, f: File, name: String) {
         if (list(c).getString(name, "") == "saved") return
         if (Saved.has(c, cameraName(name))) { saved(c, name); return }
-        val values = ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, cameraName(name))
-            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Dashcam")
-            put(MediaStore.Video.Media.DATE_TAKEN, name.split('_')[1].toLong() * 1000)
-            put(MediaStore.Video.Media.IS_PENDING, 1)
-        }
         val r = c.contentResolver
-        val uri = r.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values) ?: throw IllegalStateException("Gallery refused the file")
+        val file = Folder.create(c, cameraName(name), name.split('_')[1].toLong() * 1000)
+        val uri = file.uri
         var ok = false
         try {
             val n = f.inputStream().use { i -> r.openOutputStream(uri)!!.use { o -> i.copyTo(o, 1 shl 20) } }
             if (n != f.length()) throw IllegalStateException("only $n of ${f.length()} bytes stored")
-            r.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
+            file.finish()
             ok = true
-        } finally { if (!ok) r.delete(uri, null, null) }
+        } finally { if (!ok) file.discard() }
         saved(c, name)
         Log.add("Keep: $name saved to the gallery (${f.length() shr 20} MB)")
     }

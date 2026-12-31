@@ -589,7 +589,7 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
             failed.isNotEmpty() -> "${failed.size} clip(s) didn't save. Kept ones finish on your next drive, or tap to try again."
             deleted > 0 -> "Saved to the gallery and removed from the camera"
             Drive.on(this) -> "Saved to your gallery. Your PC gets them next time you're on Wi-Fi."
-            else -> "Saved to the gallery (Dashcam album)"
+            else -> "Saved to ${Folder.label(this)}"
         })
         if (deleted > 0) refresh() else adapter.notifyDataSetChanged()
     }
