@@ -244,6 +244,7 @@ class SettingsActivity : Activity() {
         a.addView(Ui.text(c, "Version build ${Updater.current(c)}", 14f, R.color.muted))
         updateBtn = Ui.button(c, "Check for update") { update() }
         a.addView(updateBtn, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+        a.addView(Ui.button(c, "Privacy policy") { try { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://marv-mic.github.io/bedroom-light/privacy.html"))) } catch (_: Exception) {} }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
         col.addView(a)
 
         setContentView(ScrollView(c).apply { addView(col) })
