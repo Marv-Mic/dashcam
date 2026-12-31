@@ -21,7 +21,7 @@ android {
     flavorDimensions += "store"
     productFlavors {
         create("direct") { dimension = "store" }
-        create("play") { dimension = "store"; targetSdk = 36 }
+        create("play") { dimension = "store"; minSdk = 33; targetSdk = 36 }
     }
 
     signingConfigs {
