@@ -17,7 +17,7 @@ object Settings {
             Setting(9341, "Hybrid records with", listOf(0 to "Low bitrate", 1 to "Event detection", 2 to "Time lapse 1fps (SNV)", 3 to "Time lapse 1 fps", 4 to "Time lapse 2 fps", 5 to "Time lapse 3 fps", 6 to "Time lapse 5 fps", 7 to "Time lapse 10 fps")),
             Setting(8207, "Parking motion sensitivity", listOf(0 to "Low", 1 to "Medium", 2 to "High")),
             Setting(8233, "Delay before parking mode", listOf(0 to "Off", 1 to "90sec")),
-            Setting(8232, "Parking recording time limit", listOf(0 to "No limit", 1 to "30min", 2 to "1h", 3 to "2h", 4 to "3h", 5 to "4h", 6 to "6h", 7 to "8h", 8 to "12h", 9 to "24h", 10 to "48h")),
+            Setting(8232, "Film after parking for", listOf(0 to "No limit", 1 to "30min", 2 to "1h", 3 to "2h", 4 to "3h", 5 to "4h", 6 to "6h", 7 to "8h", 8 to "12h", 9 to "24h", 10 to "48h")),
             Setting(9343, "Battery protection cut-off", listOf(0 to "Off", 1 to "12.4V/24.8V", 2 to "12.2V/24.4V", 3 to "12.0V/24.0V")),
             Setting(9351, "Back up parking impact clips", listOf(0 to "Off", 1 to "On")),
             Setting(9225, "GPS when parked", listOf(0 to "Off", 1 to "On")),

@@ -181,7 +181,6 @@ class MainActivity : Activity(), Cam.Listener, SaveService.Listener {
             setMargins(dp(12), 0, dp(12), dp(14))
         })
         setContentView(root)
-        thread { try { Samples.send(applicationContext) } catch (e: Exception) { Log.add("Samples: $e") } }
         if (saved == null) offerRestore()
 
         val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION

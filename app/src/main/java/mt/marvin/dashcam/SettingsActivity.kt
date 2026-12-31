@@ -155,13 +155,6 @@ class SettingsActivity : Activity() {
         }
         tfTick.run()
 
-        // Parking sounds
-        col.addView(Ui.label(c, "TEACH IT REAL BUMPS"))
-        val sc = card()
-        sc.addView(Ui.text(c, "Collects the sound, position and sensor records of your 20 newest locked parking clips, without the video, so real bumps can be told from false alarms. Stay near the car until it's done. The file then uploads to your Google Drive by itself on Wi-Fi.", 14f, R.color.muted))
-        sc.addView(Ui.button(c, "Collect parking sounds", primary = true) { b -> collectSounds(b as android.widget.TextView) }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
-        col.addView(sc)
-
         // Wi-Fi
         col.addView(Ui.label(c, "DASHCAM WI-FI"))
         val w = card()
@@ -316,9 +309,9 @@ class SettingsActivity : Activity() {
                     }
                     addView(b)
                 }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) })
-                if (Keep.PARKING.any { (id, v) -> s[id] != null && s[id] != v }) camBox.addView(card().apply {
+                if (Keep.PARKING.any { (id, v) -> s[id] != null && s[id] != v && !(id == 8232 && s[id] != 0) }) camBox.addView(card().apply {
                     addView(Ui.text(this@SettingsActivity, "Best parking setup", 15f, bold = true))
-                    addView(Ui.text(this@SettingsActivity, "Films quietly while you're parked, so a knock is saved with what happened before it, and only knocks are locked, not passing cars. At 12.4 V the camera sleeps and wakes only on an impact. You see every change before it's made, and you can undo it.", 13f, R.color.muted).apply { setPadding(0, dp(4), 0, dp(12)) })
+                    addView(Ui.text(this@SettingsActivity, "Films for the first 4 hours after you park, so a knock is saved with what happened before it. Then the camera sleeps to save the battery and wakes about 2 seconds after an impact, so it can guard the car for days. You see every change before it's made, and you can undo it.", 13f, R.color.muted).apply { setPadding(0, dp(4), 0, dp(12)) })
                     addView(Ui.button(this@SettingsActivity, "See the changes", primary = true) { parkingSetup(Keep.PARKING, undo = false) })
                 }, Ui.lp(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(6) })
                 val before = Keep.before(this)
@@ -461,32 +454,6 @@ class SettingsActivity : Activity() {
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
         super.onRequestPermissionsResult(code, perms, res)
         if (code == 11 && res.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) pickCar()
-    }
-
-    private fun collectSounds(b: android.widget.TextView) {
-        if (!Cam.connected) { Ui.toast(this, "Connect to the dashcam first"); return }
-        b.isEnabled = false
-        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        thread {
-            val r = try { Result.success(Samples.collect(applicationContext) { s -> runOnUiThread { b.text = s } }) }
-                catch (e: Exception) { Log.add("Samples failed: $e"); Result.failure(e) }
-            runOnUiThread {
-                window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                b.isEnabled = true
-                b.text = "Collect parking sounds"
-                r.onFailure { Ui.toast(this, "That didn't work: ${it.message}") }
-                r.onSuccess { (uri, n) ->
-                    thread { try { Samples.send(applicationContext) } catch (e: Exception) { Log.add("Samples: $e") } }
-                    fun share() = startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND)
-                        .setType("application/zip").putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION), "Send parking sounds"))
-                    if (!isDestroyed) android.app.AlertDialog.Builder(this).setTitle("$n clips collected")
-                        .setMessage("Saved in your phone's Downloads as \"Mazda 2 parking sounds\"." + if (Drive.on(this)) "\n\nNothing else to do: it uploads to your Google Drive by itself once you're on Wi-Fi." else "")
-                        .setPositiveButton("Done", null)
-                        .setNeutralButton("Share it myself") { _, _ -> share() }.show()
-                }
-            }
-        }
     }
 
     /** Sets a new password on the camera and saves it here, so the app keeps joining by itself. */

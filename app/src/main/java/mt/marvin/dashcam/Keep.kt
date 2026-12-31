@@ -10,11 +10,11 @@ import java.time.ZoneId
  */
 object Keep {
     /**
-     * Films all the time at a low bitrate, so a knock is there with what came before it and only knocks are locked.
-     * At 12.4 V it falls asleep and wakes on impact only, before the hardwire kit cuts the power at 12.2 V. Medium impact sensitivity, 90 s delay, no alert afterwards.
+     * Films the first 4 hours at a low bitrate, so a knock is there with what came before it and only knocks are locked.
+     * After that, or at 12.4 V if that comes first, it sleeps at a tenth of the power and wakes on impact only, to last for days before the hardwire kit cuts the power at 12.2 V. Medium impact sensitivity, 90 s delay, no alert afterwards.
      * The cut-off and the kind of hybrid go first: the camera only takes hybrid mode once those are set.
      */
-    val PARKING = listOf(9343 to 1, 8232 to 0, 9341 to 0, 8205 to 1, 8204 to 2, 8233 to 1, 9349 to 0)
+    val PARKING = listOf(9343 to 1, 8232 to 5, 9341 to 0, 8205 to 1, 8204 to 2, 8233 to 1, 9349 to 0)
     private val KEPT = PARKING.map { it.first }
 
     /** What the camera had before the parking setup, for Undo. */
